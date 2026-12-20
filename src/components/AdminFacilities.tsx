@@ -1,0 +1,516 @@
+import React, { useState } from 'react';
+import { MapPin, SlidersHorizontal, X, Plus, Pencil, Trash2, Clock, Compass } from 'lucide-react';
+import { useSimpah } from '../context/SimpahContext';
+import type { Facility, FacilityType } from '../types';
+
+export const AdminFacilities: React.FC = () => {
+  const { facilities, createFacility, updateFacility, updateFacilityLoad, deleteFacility } = useSimpah();
+
+  // Quick volume modal
+  const [editingVolume, setEditingVolume] = useState<Facility | null>(null);
+  const [loadTon, setLoadTon] = useState('');
+  const [recyclePct, setRecyclePct] = useState('');
+
+  // Full Facility / Map Location modal (Add or Edit)
+  const [showLocationModal, setShowLocationModal] = useState(false);
+  const [editingLocation, setEditingLocation] = useState<Facility | null>(null);
+  const [locForm, setLocForm] = useState({
+    name: '',
+    type: 'TPS_3R' as FacilityType,
+    district: 'Demak Kota',
+    address: '',
+    capacity_ton: '25',
+    current_load_ton: '0',
+    recycled_percentage: '50',
+    operating_hours: '08:00 - 16:00 WIB',
+    accepted_wastes: 'Organik, Plastik PET, Kardus',
+    coords: '-6.8945, 110.6382',
+  });
+
+  // Delete confirm
+  const [deleteTarget, setDeleteTarget] = useState<Facility | null>(null);
+
+  const openVolumeEditor = (fac: Facility) => {
+    setEditingVolume(fac);
+    setLoadTon(String(fac.current_load_ton));
+    setRecyclePct(String(fac.recycled_percentage));
+  };
+
+  const handleSaveVolume = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingVolume) return;
+    const ok = await updateFacilityLoad(editingVolume.id, Number(loadTon), Number(recyclePct));
+    if (ok) setEditingVolume(null);
+  };
+
+  const openNewLocationModal = () => {
+    setEditingLocation(null);
+    setLocForm({
+      name: '',
+      type: 'TPS_3R',
+      district: 'Demak Kota',
+      address: '',
+      capacity_ton: '25',
+      current_load_ton: '0',
+      recycled_percentage: '50',
+      operating_hours: '08:00 - 16:00 WIB',
+      accepted_wastes: 'Organik, Plastik PET, Kardus',
+      coords: '-6.8945, 110.6382',
+    });
+    setShowLocationModal(true);
+  };
+
+  const openEditLocationModal = (fac: Facility) => {
+    setEditingLocation(fac);
+    setLocForm({
+      name: fac.name,
+      type: fac.type,
+      district: fac.district,
+      address: fac.address,
+      capacity_ton: String(fac.capacity_ton),
+      current_load_ton: String(fac.current_load_ton),
+      recycled_percentage: String(fac.recycled_percentage),
+      operating_hours: fac.operating_hours,
+      accepted_wastes: fac.accepted_wastes,
+      coords: fac.coords,
+    });
+    setShowLocationModal(true);
+  };
+
+  const handleSaveLocation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!locForm.name.trim() || !locForm.district.trim() || !locForm.address.trim()) return;
+
+    const payload = {
+      name: locForm.name.trim(),
+      type: locForm.type,
+      district: locForm.district.trim(),
+      address: locForm.address.trim(),
+      capacity_ton: Math.max(1, Number(locForm.capacity_ton) || 1),
+      current_load_ton: Math.max(0, Number(locForm.current_load_ton) || 0),
+      recycled_percentage: Math.max(0, Math.min(100, Number(locForm.recycled_percentage) || 0)),
+      operating_hours: locForm.operating_hours.trim(),
+      accepted_wastes: locForm.accepted_wastes.trim(),
+      coords: locForm.coords.trim(),
+    };
+
+    const ok = editingLocation
+      ? await updateFacility(editingLocation.id, payload)
+      : await createFacility(payload);
+
+    if (ok) setShowLocationModal(false);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    await deleteFacility(deleteTarget.id);
+    setDeleteTarget(null);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* HEADER BAR */}
+      <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-extrabold text-[#1E293B]">
+            Manajemen Fasilitas &amp; Titik Peta TPA / TPS 3R / Bank Sampah
+          </h2>
+          <p className="text-xs text-stone-500">
+            Kelola lokasi, koordinat peta, jam operasional, dan kapasitas. Perubahan langsung tampil di Peta Portal Warga.
+          </p>
+        </div>
+        <button
+          onClick={openNewLocationModal}
+          className="bg-[#064E3B] hover:bg-emerald-950 text-white font-bold text-xs px-4 py-3 rounded-2xl shadow-sm flex items-center space-x-2 self-start sm:self-auto cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Tambah Titik Lokasi Peta</span>
+        </button>
+      </div>
+
+      {/* FACILITY CARDS */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {facilities.map((fac) => {
+          const pct = Math.min(100, Math.round((fac.current_load_ton / fac.capacity_ton) * 100));
+          const typeLabel =
+            fac.type === 'TPA'
+              ? 'TPA Utama (Controlled Landfill)'
+              : fac.type === 'TPS_3R'
+              ? 'TPS 3R Terpadu'
+              : 'Bank Sampah Induk';
+
+          return (
+            <div
+              key={fac.id}
+              className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs space-y-4 flex flex-col justify-between"
+            >
+              <div className="space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#064E3B] bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
+                      {typeLabel}
+                    </span>
+                    <h3 className="text-lg font-extrabold text-[#1E293B] mt-2.5">{fac.name}</h3>
+                    <p className="text-xs text-stone-500 flex items-center mt-0.5">
+                      <MapPin className="w-3.5 h-3.5 mr-1 text-[#10B981] shrink-0" />
+                      {fac.address} (Kec. {fac.district})
+                    </p>
+                  </div>
+                  <div className="flex items-center space-x-1 shrink-0">
+                    <button
+                      onClick={() => openEditLocationModal(fac)}
+                      title="Ubah Detail & Koordinat Peta"
+                      className="p-2 rounded-xl text-stone-500 hover:bg-emerald-50 hover:text-[#064E3B] cursor-pointer"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => setDeleteTarget(fac)}
+                      title="Hapus Lokasi"
+                      className="p-2 rounded-xl text-stone-500 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-3 text-[11px] text-stone-600">
+                  <span className="inline-flex items-center bg-[#FAFAF9] px-2.5 py-1 rounded-lg border border-stone-200">
+                    <Compass className="w-3.5 h-3.5 mr-1 text-[#D97706]" />
+                    {fac.coords}
+                  </span>
+                  <span className="inline-flex items-center bg-[#FAFAF9] px-2.5 py-1 rounded-lg border border-stone-200">
+                    <Clock className="w-3.5 h-3.5 mr-1 text-[#10B981]" />
+                    {fac.operating_hours}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3 bg-[#FAFAF9] p-4 rounded-2xl border border-stone-200/70">
+                  <div>
+                    <span className="text-[11px] text-stone-500 block">Beban Saat Ini</span>
+                    <span className="text-sm font-extrabold text-[#1E293B]">
+                      {fac.current_load_ton} Ton
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] text-stone-500 block">Kapasitas Maks</span>
+                    <span className="text-sm font-extrabold text-stone-700">
+                      {fac.capacity_ton} Ton
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] text-stone-500 block">Terolah 3R</span>
+                    <span className="text-sm font-extrabold text-[#10B981]">
+                      {fac.recycled_percentage}%
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-xs font-bold">
+                    <span className="text-stone-600">Okupansi Penampungan</span>
+                    <span className={pct >= 75 ? 'text-[#D97706]' : 'text-[#064E3B]'}>{pct}%</span>
+                  </div>
+                  <div className="w-full h-3 bg-stone-100 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        pct >= 75 ? 'bg-[#D97706]' : 'bg-[#10B981]'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-2">
+                <button
+                  onClick={() => openEditLocationModal(fac)}
+                  className="py-2.5 bg-stone-100 hover:bg-stone-200 text-[#1E293B] font-bold text-xs rounded-xl flex items-center justify-center space-x-1.5 transition-colors cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Ubah Info &amp; Peta</span>
+                </button>
+                <button
+                  onClick={() => openVolumeEditor(fac)}
+                  className="py-2.5 bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] font-bold text-xs rounded-xl border border-emerald-200 flex items-center justify-center space-x-1.5 transition-colors cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Update Volume</span>
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* MODAL ADD / EDIT MAP LOCATION */}
+      {showLocationModal && (
+        <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 border border-stone-200 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-[#1E293B]">
+                  {editingLocation ? `Ubah Lokasi Peta: ${editingLocation.name}` : 'Tambah Titik Lokasi Peta Baru'}
+                </h3>
+                <p className="text-[11px] text-stone-500">
+                  Data otomatis tersinkron ke peta fasilitas di Portal Warga
+                </p>
+              </div>
+              <button
+                onClick={() => setShowLocationModal(false)}
+                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveLocation} className="space-y-3.5 text-xs">
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">Nama Fasilitas / Lokasi</label>
+                <input
+                  type="text"
+                  required
+                  value={locForm.name}
+                  onChange={(e) => setLocForm({ ...locForm, name: e.target.value })}
+                  placeholder="Contoh: Bank Sampah Melati Demak"
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">Jenis Fasilitas</label>
+                  <select
+                    value={locForm.type}
+                    onChange={(e) => setLocForm({ ...locForm, type: e.target.value as FacilityType })}
+                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
+                  >
+                    <option value="TPA">TPA (Tempat Pemrosesan Akhir)</option>
+                    <option value="TPS_3R">TPS 3R Terpadu</option>
+                    <option value="BANK_SAMPAH">Bank Sampah</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">Kecamatan</label>
+                  <input
+                    type="text"
+                    required
+                    value={locForm.district}
+                    onChange={(e) => setLocForm({ ...locForm, district: e.target.value })}
+                    placeholder="Contoh: Mranggen"
+                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">Alamat Lengkap</label>
+                <input
+                  type="text"
+                  required
+                  value={locForm.address}
+                  onChange={(e) => setLocForm({ ...locForm, address: e.target.value })}
+                  placeholder="Jl. Raya ..."
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">Koordinat Peta (Lat, Lng)</label>
+                  <input
+                    type="text"
+                    required
+                    value={locForm.coords}
+                    onChange={(e) => setLocForm({ ...locForm, coords: e.target.value })}
+                    placeholder="-6.8945, 110.6382"
+                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">Jam Operasional</label>
+                  <input
+                    type="text"
+                    required
+                    value={locForm.operating_hours}
+                    onChange={(e) => setLocForm({ ...locForm, operating_hours: e.target.value })}
+                    placeholder="08:00 - 16:00 WIB"
+                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">Jenis Sampah Diterima</label>
+                <input
+                  type="text"
+                  required
+                  value={locForm.accepted_wastes}
+                  onChange={(e) => setLocForm({ ...locForm, accepted_wastes: e.target.value })}
+                  placeholder="Organik, Plastik PET, Kardus, Logam"
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">Kapasitas (Ton)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="0.5"
+                    required
+                    value={locForm.capacity_ton}
+                    onChange={(e) => setLocForm({ ...locForm, capacity_ton: e.target.value })}
+                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-extrabold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">Beban (Ton)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    required
+                    value={locForm.current_load_ton}
+                    onChange={(e) => setLocForm({ ...locForm, current_load_ton: e.target.value })}
+                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-extrabold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">Daur Ulang (%)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    required
+                    value={locForm.recycled_percentage}
+                    onChange={(e) => setLocForm({ ...locForm, recycled_percentage: e.target.value })}
+                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-extrabold"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end space-x-2 pt-3 border-t border-stone-100">
+                <button
+                  type="button"
+                  onClick={() => setShowLocationModal(false)}
+                  className="px-4 py-2.5 rounded-xl border border-stone-200 font-bold text-stone-600 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl bg-[#064E3B] hover:bg-emerald-950 text-white font-bold cursor-pointer"
+                >
+                  {editingLocation ? 'Simpan Perubahan Peta' : 'Tambah Lokasi'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* UPDATE VOLUME MODAL */}
+      {editingVolume && (
+        <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5 border border-stone-200">
+            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-[#1E293B]">
+                  Update Volume &amp; Daur Ulang
+                </h3>
+                <p className="text-[11px] text-stone-500">{editingVolume.name}</p>
+              </div>
+              <button
+                onClick={() => setEditingVolume(null)}
+                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveVolume} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">
+                  Beban Timbunan Saat Ini (Ton) — Maks {editingVolume.capacity_ton} Ton
+                </label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max={editingVolume.capacity_ton}
+                  required
+                  value={loadTon}
+                  onChange={(e) => setLoadTon(e.target.value)}
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-3 font-extrabold text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">
+                  Persentase Sampah Terolah 3R (%)
+                </label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+                  required
+                  value={recyclePct}
+                  onChange={(e) => setRecyclePct(e.target.value)}
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-3 font-extrabold text-sm"
+                />
+              </div>
+
+              <div className="flex justify-end space-x-2 pt-3 border-t border-stone-100">
+                <button
+                  type="button"
+                  onClick={() => setEditingVolume(null)}
+                  className="px-4 py-2.5 rounded-xl border border-stone-200 font-bold text-stone-600 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl bg-[#064E3B] hover:bg-emerald-950 text-white font-bold cursor-pointer"
+                >
+                  Simpan Pembaruan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE CONFIRMATION */}
+      {deleteTarget && (
+        <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border border-stone-200">
+            <h3 className="text-base font-extrabold text-[#1E293B]">Hapus Titik Lokasi?</h3>
+            <p className="text-xs text-stone-600 leading-relaxed">
+              Apakah Anda yakin ingin menghapus <b>{deleteTarget.name}</b> dari peta dan database?
+            </p>
+            <div className="flex justify-end space-x-2 pt-2">
+              <button
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-600 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                onClick={handleConfirmDelete}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Ya, Hapus
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,501 @@
+import React, { useMemo, useState } from 'react';
+import { MapPin, Recycle, Wallet, Sparkles, Leaf, ShieldCheck } from 'lucide-react';
+import { useSimpah } from '../context/SimpahContext';
+import { EcoHeroPatternSVG, SortedBinsIllustration } from './EcoIllustrations';
+
+const DEPOSIT_RATES: Record<string, { label: string; rate: number; binCode: string }> = {
+  'Plastik PET / Kardus': { label: 'Plastik PET / Kardus (Rp 2.800/kg)', rate: 2800, binCode: 'ANORG' },
+  'Kertas / Majalah': { label: 'Kertas / Majalah (Rp 2.000/kg)', rate: 2000, binCode: 'ANORG' },
+  'Logam / Kaleng': { label: 'Logam / Kaleng (Rp 4.200/kg)', rate: 4200, binCode: 'ANORG' },
+  'Organik Terpilah': { label: 'Organik Terpilah (Rp 500/kg)', rate: 500, binCode: 'ORG' },
+};
+
+export const CitizenPortal: React.FC = () => {
+  const { currentUser, activeMenu, setActiveMenu, facilities, deposits, createDeposit, showToast } =
+    useSimpah();
+
+  const [selectedFacilityId, setSelectedFacilityId] = useState<number>(facilities[1]?.id || 1);
+  const [citizenName, setCitizenName] = useState(currentUser?.name || 'Hj. Siti Aminah');
+  const [facilityId, setFacilityId] = useState<string>(String(facilities[1]?.id || 2));
+  const [wasteCategory, setWasteCategory] = useState<string>('Plastik PET / Kardus');
+  const [weightKg, setWeightKg] = useState<string>('');
+  const [notes, setNotes] = useState<string>('');
+
+  const activeFacility = useMemo(
+    () => facilities.find((f) => f.id === selectedFacilityId) || facilities[0],
+    [facilities, selectedFacilityId]
+  );
+
+  const estimatedValue = useMemo(() => {
+    const w = parseFloat(weightKg) || 0;
+    const rate = DEPOSIT_RATES[wasteCategory]?.rate || 0;
+    return Math.round(w * rate);
+  }, [weightKg, wasteCategory]);
+
+  const citizenSummary = useMemo(() => {
+    const myDeposits = deposits.filter(
+      (d) => d.citizen_name.toLowerCase() === citizenName.trim().toLowerCase()
+    );
+    const activeDeposits = myDeposits.filter((d) => d.status !== 'Ditolak');
+    const totalBalance = activeDeposits.reduce((s, d) => s + Number(d.estimated_value_idr), 0);
+    const verifiedBalance = activeDeposits
+      .filter((d) => d.status === 'Selesai' || d.status === 'Terverifikasi')
+      .reduce((s, d) => s + Number(d.estimated_value_idr), 0);
+    const pendingBalance = totalBalance - verifiedBalance;
+    const totalWeight = activeDeposits.reduce((s, d) => s + Number(d.weight_kg), 0);
+
+    return {
+      totalBalance,
+      verifiedBalance,
+      pendingBalance,
+      totalWeight: totalWeight.toFixed(1),
+      count: activeDeposits.length,
+    };
+  }, [deposits, citizenName]);
+
+  const handleDepositSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!citizenName.trim() || !weightKg || Number(weightKg) <= 0) {
+      showToast('Lengkapi nama penyetor dan berat sampah (kg)!', 'error');
+      return;
+    }
+
+    const ok = await createDeposit({
+      citizen_name: citizenName.trim(),
+      facility_id: Number(facilityId),
+      waste_category: wasteCategory,
+      weight_kg: Number(weightKg),
+      estimated_value_idr: estimatedValue,
+      notes,
+    });
+
+    if (ok) {
+      setWeightKg('');
+      setNotes('');
+    }
+  };
+
+  if (activeMenu === 'public-deposit') {
+    const activeBinCode = DEPOSIT_RATES[wasteCategory]?.binCode || 'ALL';
+    return (
+      <div className="space-y-6">
+        {/* KARTU SALDO TABUNGAN SAMPAH WARGA */}
+        <div className="bg-gradient-to-r from-[#064E3B] to-[#047857] rounded-3xl p-6 text-white shadow-md grid grid-cols-1 md:grid-cols-3 gap-5 items-center">
+          <div className="flex items-center space-x-4">
+            <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+              <Wallet className="w-6 h-6 text-[#34D399]" />
+            </div>
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-200 block">
+                Saldo Tabungan ({citizenName})
+              </span>
+              <p className="text-2xl sm:text-3xl font-extrabold">
+                Rp {citizenSummary.totalBalance.toLocaleString('id-ID')}
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-emerald-950/40 rounded-2xl p-3.5 border border-emerald-400/20 text-xs space-y-1">
+            <div className="flex justify-between">
+              <span className="text-emerald-200">Saldo Terverifikasi:</span>
+              <span className="font-extrabold text-[#34D399]">
+                Rp {citizenSummary.verifiedBalance.toLocaleString('id-ID')}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-emerald-200">Menunggu Verifikasi:</span>
+              <span className="font-extrabold text-amber-300">
+                Rp {citizenSummary.pendingBalance.toLocaleString('id-ID')}
+              </span>
+            </div>
+          </div>
+
+          <div className="bg-emerald-950/40 rounded-2xl p-3.5 border border-emerald-400/20 text-xs space-y-1">
+            <div className="flex justify-between">
+              <span className="text-emerald-200">Total Sampah Disetor:</span>
+              <span className="font-extrabold text-white">{citizenSummary.totalWeight} Kg</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-emerald-200">Jumlah Transaksi:</span>
+              <span className="font-extrabold text-white">{citizenSummary.count} Setoran</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-100 pb-4 mb-5">
+            <div>
+              <h2 className="text-lg font-extrabold text-[#1E293B]">
+                Form Setor Sampah Daur Ulang (Bank Sampah)
+              </h2>
+              <p className="text-xs text-stone-500">
+                Sistem otomatis menghitung estimasi tabungan rupiah &amp; menyimpan riwayat setoran
+              </p>
+            </div>
+            <SortedBinsIllustration activeCode={activeBinCode} className="w-44 h-20" />
+          </div>
+
+          <form onSubmit={handleDepositSubmit} className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block font-bold text-stone-700 mb-1.5">Nama Warga / Pengepul</label>
+                <input
+                  type="text"
+                  required
+                  value={citizenName}
+                  onChange={(e) => setCitizenName(e.target.value)}
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-3 font-semibold text-[#1E293B]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-stone-700 mb-1.5">
+                  Tujuan Bank Sampah / TPS 3R
+                </label>
+                <select
+                  value={facilityId}
+                  onChange={(e) => setFacilityId(e.target.value)}
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-3 font-semibold text-[#1E293B]"
+                >
+                  {facilities.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name} ({f.district})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block font-bold text-stone-700 mb-1.5">Jenis Sampah Terpilah</label>
+                <select
+                  value={wasteCategory}
+                  onChange={(e) => setWasteCategory(e.target.value)}
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-3 font-semibold text-[#1E293B]"
+                >
+                  {Object.entries(DEPOSIT_RATES).map(([key, val]) => (
+                    <option key={key} value={key}>
+                      {val.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-stone-700 mb-1.5">Berat Sampah (Kg)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0.1"
+                  required
+                  value={weightKg}
+                  onChange={(e) => setWeightKg(e.target.value)}
+                  placeholder="Contoh: 12.5"
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-3 text-sm font-extrabold text-[#1E293B]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-bold text-stone-700 mb-1.5">Catatan (Opsional)</label>
+              <input
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Misal: Botol PET sudah bersih & dipress"
+                className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5"
+              />
+            </div>
+
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center space-x-3">
+                <div className="w-11 h-11 rounded-2xl bg-[#064E3B] text-white flex items-center justify-center shrink-0">
+                  <Wallet className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="text-[11px] font-bold text-[#064E3B] uppercase block">
+                    Estimasi Nilai Tabungan Rupiah
+                  </span>
+                  <span className="text-xs text-emerald-800">
+                    Tarif Rp {(DEPOSIT_RATES[wasteCategory]?.rate || 0).toLocaleString('id-ID')}/kg
+                  </span>
+                </div>
+              </div>
+              <div className="text-left sm:text-right">
+                <span className="text-2xl font-extrabold text-[#064E3B]">
+                  Rp {estimatedValue.toLocaleString('id-ID')}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-3.5 bg-[#D97706] hover:bg-amber-600 text-white font-extrabold text-sm rounded-2xl shadow-md transition-colors cursor-pointer"
+            >
+              Simpan Setoran Sampah
+            </button>
+          </form>
+        </div>
+
+        {/* DEPOSIT HISTORY */}
+        <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-xs space-y-4">
+          <h3 className="text-base font-extrabold text-[#1E293B]">Riwayat Setoran ({deposits.length})</h3>
+          {deposits.length === 0 ? (
+            <p className="text-xs text-stone-400 py-6 text-center">Belum ada riwayat setoran.</p>
+          ) : (
+            <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
+              {deposits.map((dep) => (
+                <div
+                  key={dep.id}
+                  className="p-4 rounded-2xl bg-[#FAFAF9] border border-stone-200/80 space-y-1.5"
+                >
+                  <div className="flex justify-between items-center text-[11px]">
+                    <span className="font-bold text-[#064E3B]">{dep.deposit_code}</span>
+                    <span className="text-stone-400">{dep.deposit_date}</span>
+                  </div>
+                  <p className="text-xs font-bold text-[#1E293B]">{dep.facility_name}</p>
+                  <p className="text-[11px] text-stone-500">
+                    {dep.citizen_name} • {dep.waste_category} (<b>{dep.weight_kg} kg</b>)
+                  </p>
+                  <div className="pt-2 flex justify-between items-center border-t border-stone-200/70">
+                    <span className="text-xs font-extrabold text-[#10B981]">
+                      + Rp {Number(dep.estimated_value_idr).toLocaleString('id-ID')}
+                    </span>
+                    <span className="text-[10px] font-bold bg-emerald-100 text-emerald-900 px-2.5 py-0.5 rounded-full">
+                      {dep.status}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (activeMenu === 'public-edu') {
+    return (
+      <div className="bg-white rounded-2xl p-6 sm:p-8 border border-stone-200/80 shadow-xs space-y-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-stone-100 pb-6">
+          <div className="max-w-xl">
+            <span className="text-xs font-bold text-[#10B981] uppercase tracking-wider">
+              Edukasi Masyarakat Demak
+            </span>
+            <h2 className="text-xl font-extrabold text-[#1E293B] mt-1">
+              Panduan Pemilahan Sampah 3R (Reduce, Reuse, Recycle)
+            </h2>
+            <p className="text-xs text-stone-500 mt-1 leading-relaxed">
+              Memilah sampah sejak dari rumah tangga memudahkan petugas DLH dan Bank Sampah dalam
+              mendaur ulang serta mengurangi timbunan di TPA Candisari.
+            </p>
+          </div>
+          <SortedBinsIllustration className="w-72 h-28" />
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="p-6 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="px-3 py-1 rounded-full bg-[#10B981] text-white text-xs font-extrabold">
+                Tong Hijau • Organik
+              </span>
+              <Leaf className="w-5 h-5 text-[#10B981]" />
+            </div>
+            <h3 className="text-base font-extrabold text-emerald-950">Sampah Mudah Terurai</h3>
+            <p className="text-xs text-emerald-900/85 leading-relaxed">
+              <b>Contoh:</b> Sisa makanan, kulit buah, potongan sayuran, tulang ikan, dan daun kering.
+            </p>
+            <div className="pt-2 text-[11px] font-bold text-emerald-800 border-t border-emerald-200/70">
+              Aksi 3R: Olah menjadi kompos padat/eco-enzyme atau pakan maggot BSF.
+            </div>
+          </div>
+
+          <div className="p-6 rounded-2xl bg-amber-50 border border-amber-200 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="px-3 py-1 rounded-full bg-[#D97706] text-white text-xs font-extrabold">
+                Tong Kuning • Anorganik
+              </span>
+              <Recycle className="w-5 h-5 text-[#D97706]" />
+            </div>
+            <h3 className="text-base font-extrabold text-amber-950">Sampah Bernilai Ekonomis</h3>
+            <p className="text-xs text-amber-900/85 leading-relaxed">
+              <b>Contoh:</b> Botol plastik PET, kardus paket, kertas HVS, kaleng minuman, dan kaca.
+            </p>
+            <div className="pt-2 text-[11px] font-bold text-amber-900 border-t border-amber-200/70">
+              Aksi 3R: Kumpulkan bersih &amp; setor ke Bank Sampah untuk ditukar saldo tabungan.
+            </div>
+          </div>
+
+          <div className="p-6 rounded-2xl bg-red-50 border border-red-200 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="px-3 py-1 rounded-full bg-red-600 text-white text-xs font-extrabold">
+                Tong Merah • Limbah B3
+              </span>
+              <ShieldCheck className="w-5 h-5 text-red-600" />
+            </div>
+            <h3 className="text-base font-extrabold text-red-950">Bahan Berbahaya &amp; Beracun</h3>
+            <p className="text-xs text-red-900/85 leading-relaxed">
+              <b>Contoh:</b> Baterai bekas, lampu neon/LED rusak, kaleng aerosol, dan limbah elektronik.
+            </p>
+            <div className="pt-2 text-[11px] font-bold text-red-800 border-t border-red-200/70">
+              Aksi 3R: Pisahkan dalam wadah tertutup &amp; serahkan ke titik dropbox B3 DLH.
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // DEFAULT: DIRECTORY & MAP
+  return (
+    <div className="space-y-6">
+      <div className="bg-gradient-to-r from-[#064E3B] to-[#10B981] rounded-3xl p-6 text-white shadow-md flex flex-col md:flex-row items-center justify-between gap-6 relative overflow-hidden">
+        <EcoHeroPatternSVG />
+        <div className="relative z-10 space-y-2 max-w-xl">
+          <span className="inline-flex items-center space-x-1.5 bg-amber-500/20 border border-amber-300/30 text-amber-200 text-xs font-bold px-3 py-1 rounded-full">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Gerakan Demak Bersih &amp; Hijau</span>
+          </span>
+          <h2 className="text-2xl font-extrabold">Tukar Sampah Terpilah Menjadi Tabungan Berkah</h2>
+          <p className="text-xs sm:text-sm text-emerald-100">
+            Temukan lokasi TPA, TPS 3R, dan Bank Sampah mitra resmi DLH di Kabupaten Demak lengkap
+            dengan jam layanan dan kapasitas tersedia.
+          </p>
+        </div>
+        <div className="relative z-10 bg-white/95 rounded-2xl p-3 shadow-md">
+          <SortedBinsIllustration className="w-64 h-24" />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 bg-white rounded-2xl border border-stone-200/80 shadow-xs overflow-hidden flex flex-col">
+          <div className="p-5 border-b border-stone-100 flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-extrabold text-[#1E293B]">
+                Peta Lokasi TPA / TPS 3R / Bank Sampah Demak
+              </h3>
+              <p className="text-xs text-stone-500">
+                Klik titik fasilitas untuk melihat jenis sampah diterima &amp; kapasitas tersedia
+              </p>
+            </div>
+            <span className="text-xs font-bold bg-emerald-50 text-[#064E3B] px-3 py-1 rounded-full border border-emerald-200">
+              {facilities.length} Lokasi Aktif
+            </span>
+          </div>
+
+          <div className="relative flex-1 min-h-[340px] bg-gradient-to-br from-emerald-50 via-stone-100 to-amber-50/70 p-6 flex flex-col justify-between">
+            <div
+              className="absolute inset-0 opacity-20"
+              style={{
+                backgroundImage: 'radial-gradient(#064E3B 1px, transparent 1px)',
+                backgroundSize: '22px 22px',
+              }}
+            />
+
+            <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-3.5 my-auto">
+              {facilities.map((fac) => {
+                const isSelected = activeFacility?.id === fac.id;
+                const availableTon = Math.max(0, fac.capacity_ton - fac.current_load_ton).toFixed(1);
+                return (
+                  <button
+                    key={fac.id}
+                    onClick={() => setSelectedFacilityId(fac.id)}
+                    className={`p-4 rounded-2xl border text-left transition-all flex items-start space-x-3 cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#064E3B] text-white border-[#064E3B] shadow-lg'
+                        : 'bg-white/95 hover:bg-white text-[#1E293B] border-stone-200 shadow-2xs'
+                    }`}
+                  >
+                    <div
+                      className={`p-2.5 rounded-xl shrink-0 ${
+                        isSelected ? 'bg-[#D97706] text-white' : 'bg-emerald-50 text-[#10B981]'
+                      }`}
+                    >
+                      <MapPin className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <span
+                        className={`text-[10px] font-bold uppercase block ${
+                          isSelected ? 'text-amber-300' : 'text-[#10B981]'
+                        }`}
+                      >
+                        Kec. {fac.district} • Sisa {availableTon} Ton
+                      </span>
+                      <p className="text-xs font-extrabold truncate mt-0.5">{fac.name}</p>
+                      <p
+                        className={`text-[11px] truncate mt-0.5 ${
+                          isSelected ? 'text-emerald-200' : 'text-stone-500'
+                        }`}
+                      >
+                        {fac.accepted_wastes}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {activeFacility && (
+              <div className="relative z-10 mt-5 bg-white/95 backdrop-blur-xs border border-stone-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+                <div>
+                  <span className="text-[11px] font-bold text-[#10B981]">
+                    Koordinat: {activeFacility.coords} • Jam Buka: {activeFacility.operating_hours}
+                  </span>
+                  <h4 className="text-sm font-extrabold text-[#1E293B]">{activeFacility.name}</h4>
+                  <p className="text-xs text-stone-500">
+                    Menerima: <b className="text-stone-700">{activeFacility.accepted_wastes}</b>
+                  </p>
+                </div>
+                <button
+                  onClick={() => {
+                    setFacilityId(String(activeFacility.id));
+                    setActiveMenu('public-deposit');
+                  }}
+                  className="bg-[#D97706] hover:bg-amber-600 text-white font-bold text-xs px-4 py-2.5 rounded-xl shrink-0 shadow-xs cursor-pointer"
+                >
+                  Setor ke Lokasi Ini →
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* DIRECTORY LIST */}
+        <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-xs space-y-4">
+          <h3 className="text-base font-extrabold text-[#1E293B]">Direktori Fasilitas Demak</h3>
+          <div className="space-y-3">
+            {facilities.map((f) => {
+              const available = Math.max(0, f.capacity_ton - f.current_load_ton).toFixed(1);
+              return (
+                <div
+                  key={f.id}
+                  onClick={() => setSelectedFacilityId(f.id)}
+                  className={`p-3.5 rounded-2xl border cursor-pointer transition-all ${
+                    activeFacility?.id === f.id
+                      ? 'border-[#10B981] bg-emerald-50/60'
+                      : 'border-stone-200/80 hover:border-stone-300 bg-[#FAFAF9]'
+                  }`}
+                >
+                  <div className="flex justify-between items-center">
+                    <span className="text-[10px] font-bold text-[#064E3B] bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                      Kec. {f.district}
+                    </span>
+                    <span className="text-[11px] text-stone-500 font-semibold">{f.operating_hours}</span>
+                  </div>
+                  <h4 className="font-bold text-xs text-[#1E293B] mt-1.5">{f.name}</h4>
+                  <p className="text-[11px] text-stone-500 mt-0.5">{f.address}</p>
+                  <p className="text-[11px] font-semibold text-[#10B981] mt-1">
+                    Kapasitas Tersedia: {available} Ton
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

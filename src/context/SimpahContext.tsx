@@ -1,0 +1,670 @@
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import type {
+  BootstrapPayload,
+  Deposit,
+  Driver,
+  DriverStatus,
+  Facility,
+  Transportation,
+  User,
+  UserRole,
+  WasteType,
+} from '../types';
+
+export interface NotificationItem {
+  id: string;
+  title: string;
+  time: string;
+  read: boolean;
+}
+
+export interface ToastState {
+  message: string;
+  type: 'success' | 'error';
+}
+
+const TOKEN_STORAGE_KEY = 'simpah_jwt_token';
+
+interface SimpahContextValue {
+  loading: boolean;
+  error: string | null;
+  currentUser: User | null;
+  currentRole: UserRole;
+  activeMenu: string;
+  setActiveMenu: (menu: string) => void;
+  login: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  registerCitizen: (
+    name: string,
+    email: string,
+    password: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  loginWithGoogle: (accessToken: string) => Promise<{ ok: boolean; error?: string }>;
+  logout: () => void;
+  users: User[];
+  drivers: Driver[];
+  wasteTypes: WasteType[];
+  facilities: Facility[];
+  transportations: Transportation[];
+  deposits: Deposit[];
+  toast: ToastState | null;
+  showToast: (message: string, type?: 'success' | 'error') => void;
+  notifications: NotificationItem[];
+  markAllNotificationsRead: () => void;
+  refreshData: () => Promise<void>;
+  createTransportation: (payload: {
+    driver_id: number;
+    waste_type_id: number;
+    weight_kg: number;
+    origin_location: string;
+    destination: string;
+    transport_date: string;
+    status?: string;
+    notes?: string;
+  }) => Promise<boolean>;
+  updateTransportation: (
+    id: number,
+    payload: {
+      driver_id: number;
+      waste_type_id: number;
+      weight_kg: number;
+      origin_location: string;
+      destination: string;
+      transport_date: string;
+      status: string;
+      notes?: string;
+    }
+  ) => Promise<boolean>;
+  deleteTransportation: (id: number) => Promise<boolean>;
+  createDriver: (payload: Omit<Driver, 'id'> & { email: string; password: string }) => Promise<boolean>;
+  updateDriver: (
+    id: number,
+    payload: Omit<Driver, 'id'> & { email?: string; password?: string }
+  ) => Promise<boolean>;
+  toggleDriverStatus: (id: number, nextStatus: DriverStatus) => Promise<boolean>;
+  deleteDriver: (id: number) => Promise<boolean>;
+  createFacility: (payload: Omit<Facility, 'id'>) => Promise<boolean>;
+  updateFacility: (id: number, payload: Omit<Facility, 'id'>) => Promise<boolean>;
+  updateFacilityLoad: (id: number, current_load_ton: number, recycled_percentage: number) => Promise<boolean>;
+  deleteFacility: (id: number) => Promise<boolean>;
+  createDeposit: (payload: {
+    citizen_name: string;
+    facility_id: number;
+    waste_category: string;
+    weight_kg: number;
+    estimated_value_idr: number;
+    deposit_date?: string;
+    notes?: string;
+  }) => Promise<boolean>;
+  updateDepositStatus: (id: number, status: string) => Promise<boolean>;
+  deleteDeposit: (id: number) => Promise<boolean>;
+}
+
+const SimpahContext = createContext<SimpahContextValue | null>(null);
+
+export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_STORAGE_KEY));
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [activeMenu, setActiveMenu] = useState<string>('dashboard');
+
+  const [users, setUsers] = useState<User[]>([]);
+  const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [wasteTypes, setWasteTypes] = useState<WasteType[]>([]);
+  const [facilities, setFacilities] = useState<Facility[]>([]);
+  const [transportations, setTransportations] = useState<Transportation[]>([]);
+  const [deposits, setDeposits] = useState<Deposit[]>([]);
+
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([
+    {
+      id: 'n1',
+      title: 'TPA Candisari Mranggen mencapai 75% kapasitas sel aktif.',
+      time: 'Baru saja',
+      read: false,
+    },
+    {
+      id: 'n2',
+      title: 'Tiket ritase RIT-2026-005 (Pasar Karanganyar) menunggu validasi.',
+      time: '25 menit lalu',
+      read: false,
+    },
+  ]);
+
+  const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3500);
+  }, []);
+
+  const pushNotification = useCallback((title: string) => {
+    setNotifications((prev) => [
+      { id: String(Date.now()), title, time: 'Baru saja', read: false },
+      ...prev.slice(0, 9),
+    ]);
+  }, []);
+
+  const markAllNotificationsRead = useCallback(() => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  }, []);
+
+  const authFetch = useCallback(
+    async (input: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers || {});
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+      if (init.body && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      return fetch(input, { ...init, headers });
+    },
+    [token]
+  );
+
+  const setDefaultMenuForRole = useCallback((role: UserRole) => {
+    if (role === 'ADMIN') setActiveMenu('dashboard');
+    else if (role === 'DRIVER') setActiveMenu('driver-ops');
+    else setActiveMenu('public-map');
+  }, []);
+
+  const refreshData = useCallback(async () => {
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      const meRes = await fetch('/api/auth/me', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (meRes.status === 401) {
+        localStorage.removeItem(TOKEN_STORAGE_KEY);
+        setToken(null);
+        setCurrentUser(null);
+        setLoading(false);
+        return;
+      }
+
+      if (!meRes.ok) throw new Error(`HTTP ${meRes.status}`);
+      const meData = await meRes.json();
+      setCurrentUser(meData.user);
+      setDefaultMenuForRole(meData.user.role);
+
+      const res = await fetch('/api/bootstrap', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data: BootstrapPayload = await res.json();
+      setUsers(data.users);
+      setDrivers(data.drivers);
+      setWasteTypes(data.waste_types);
+      setFacilities(data.facilities);
+      setTransportations(data.transportations);
+      setDeposits(data.deposits);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal terhubung ke server database SIMPAH.');
+    } finally {
+      setLoading(false);
+    }
+  }, [token, setDefaultMenuForRole]);
+
+  useEffect(() => {
+    refreshData();
+  }, [refreshData]);
+
+  const login = useCallback(
+    async (email: string, password: string) => {
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { ok: false, error: data.error || 'Email atau password salah.' };
+        }
+        localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
+        setToken(data.token);
+        setCurrentUser(data.user);
+        setDefaultMenuForRole(data.user.role);
+        showToast(`Selamat datang, ${data.user.name}!`);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Gagal menghubungi server autentikasi.' };
+      }
+    },
+    [setDefaultMenuForRole, showToast]
+  );
+
+  const registerCitizen = useCallback(
+    async (name: string, email: string, password: string) => {
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, email, password }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { ok: false, error: data.error || 'Gagal mendaftar.' };
+        }
+        localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
+        setToken(data.token);
+        setCurrentUser(data.user);
+        setDefaultMenuForRole(data.user.role);
+        showToast(`Pendaftaran berhasil! Selamat datang, ${data.user.name}.`);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Gagal menghubungi server pendaftaran.' };
+      }
+    },
+    [setDefaultMenuForRole, showToast]
+  );
+
+  const loginWithGoogle = useCallback(
+    async (accessToken: string) => {
+      try {
+        const res = await fetch('/api/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ access_token: accessToken }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { ok: false, error: data.error || 'Gagal masuk dengan Google.' };
+        }
+        localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
+        setToken(data.token);
+        setCurrentUser(data.user);
+        setDefaultMenuForRole(data.user.role);
+        showToast(`Masuk sebagai ${data.user.name} via Google!`);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Gagal menghubungi server autentikasi.' };
+      }
+    },
+    [setDefaultMenuForRole, showToast]
+  );
+
+  const logout = useCallback(() => {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    setToken(null);
+    setCurrentUser(null);
+    setUsers([]);
+    setDrivers([]);
+    setTransportations([]);
+    setDeposits([]);
+    showToast('Anda telah keluar dari aplikasi.');
+  }, [showToast]);
+
+  const createTransportation = useCallback(
+    async (payload: {
+      driver_id: number;
+      waste_type_id: number;
+      weight_kg: number;
+      origin_location: string;
+      destination: string;
+      transport_date: string;
+      status?: string;
+      notes?: string;
+    }) => {
+      try {
+        const res = await authFetch('/api/transportations', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody.error || 'Gagal menyimpan data ritase.');
+        }
+        const created: Transportation = await res.json();
+        setTransportations((prev) => [created, ...prev]);
+        const facRes = await authFetch('/api/facilities');
+        if (facRes.ok) setFacilities(await facRes.json());
+        showToast(`Ritase ${created.ticket_code} (${created.weight_kg.toLocaleString('id-ID')} kg) tersimpan!`);
+        pushNotification(`Ritase baru ${created.ticket_code} dari ${created.origin_location}`);
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal menyimpan ritase.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast, pushNotification]
+  );
+
+  const updateTransportation = useCallback(
+    async (
+      id: number,
+      payload: {
+        driver_id: number;
+        waste_type_id: number;
+        weight_kg: number;
+        origin_location: string;
+        destination: string;
+        transport_date: string;
+        status: string;
+        notes?: string;
+      }
+    ) => {
+      try {
+        const res = await authFetch(`/api/transportations/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error('Gagal memperbarui data ritase.');
+        const updated: Transportation = await res.json();
+        setTransportations((prev) => prev.map((t) => (t.id === id ? updated : t)));
+        showToast(`Data ritase ${updated.ticket_code} diperbarui.`);
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal memperbarui ritase.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
+  const deleteTransportation = useCallback(
+    async (id: number) => {
+      try {
+        const res = await authFetch(`/api/transportations/${id}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error('Gagal menghapus data ritase.');
+        setTransportations((prev) => prev.filter((t) => t.id !== id));
+        showToast('Data ritase berhasil dihapus.');
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal menghapus ritase.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
+  const createDriver = useCallback(
+    async (payload: Omit<Driver, 'id'> & { email: string; password: string }) => {
+      try {
+        const res = await authFetch('/api/drivers', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody.error || 'Gagal menambah driver.');
+        }
+        const created: Driver = await res.json();
+        setDrivers((prev) => [...prev, created]);
+        showToast(`Akun Driver ${created.name} (${created.email}) siap digunakan untuk login!`);
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal menambah driver.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
+  const updateDriver = useCallback(
+    async (id: number, payload: Omit<Driver, 'id'> & { email?: string; password?: string }) => {
+      try {
+        const res = await authFetch(`/api/drivers/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error('Gagal memperbarui data driver.');
+        const updated: Driver = await res.json();
+        setDrivers((prev) => prev.map((d) => (d.id === id ? updated : d)));
+        showToast(`Data & akun driver ${updated.name} diperbarui.`);
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal memperbarui driver.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
+  const toggleDriverStatus = useCallback(
+    async (id: number, nextStatus: DriverStatus) => {
+      try {
+        const res = await authFetch(`/api/drivers/${id}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: nextStatus }),
+        });
+        if (!res.ok) throw new Error('Gagal mengubah status driver.');
+        const updated: Driver = await res.json();
+        setDrivers((prev) => prev.map((d) => (d.id === id ? updated : d)));
+        showToast(`Status ${updated.name} diubah menjadi ${updated.status}.`);
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal mengubah status.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
+  const deleteDriver = useCallback(
+    async (id: number) => {
+      try {
+        const res = await authFetch(`/api/drivers/${id}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error('Gagal menghapus driver.');
+        setDrivers((prev) => prev.filter((d) => d.id !== id));
+        showToast('Data & akun login driver berhasil dihapus.');
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal menghapus driver.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
+  const createFacility = useCallback(
+    async (payload: Omit<Facility, 'id'>) => {
+      try {
+        const res = await authFetch('/api/facilities', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody.error || 'Gagal menambah lokasi fasilitas.');
+        }
+        const created: Facility = await res.json();
+        setFacilities((prev) => [...prev, created]);
+        showToast(`Lokasi ${created.name} berhasil ditambahkan ke peta!`);
+        pushNotification(`Titik fasilitas baru ditambahkan: ${created.name}`);
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal menambah lokasi.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast, pushNotification]
+  );
+
+  const updateFacility = useCallback(
+    async (id: number, payload: Omit<Facility, 'id'>) => {
+      try {
+        const res = await authFetch(`/api/facilities/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody.error || 'Gagal memperbarui lokasi fasilitas.');
+        }
+        const updated: Facility = await res.json();
+        setFacilities((prev) => prev.map((f) => (f.id === id ? updated : f)));
+        showToast(`Data lokasi ${updated.name} berhasil diperbarui.`);
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal memperbarui lokasi.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
+  const updateFacilityLoad = useCallback(
+    async (id: number, current_load_ton: number, recycled_percentage: number) => {
+      try {
+        const res = await authFetch(`/api/facilities/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ current_load_ton, recycled_percentage }),
+        });
+        if (!res.ok) throw new Error('Gagal memperbarui kapasitas fasilitas.');
+        const updated: Facility = await res.json();
+        setFacilities((prev) => prev.map((f) => (f.id === id ? updated : f)));
+        showToast(`Volume ${updated.name} diperbarui (${updated.current_load_ton} Ton).`);
+        pushNotification(`Pembaruan volume di ${updated.name}: ${updated.current_load_ton} Ton.`);
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal memperbarui fasilitas.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast, pushNotification]
+  );
+
+  const deleteFacility = useCallback(
+    async (id: number) => {
+      try {
+        const res = await authFetch(`/api/facilities/${id}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error('Gagal menghapus lokasi fasilitas.');
+        setFacilities((prev) => prev.filter((f) => f.id !== id));
+        showToast('Lokasi fasilitas berhasil dihapus dari peta.');
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal menghapus lokasi.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
+  const createDeposit = useCallback(
+    async (payload: {
+      citizen_name: string;
+      facility_id: number;
+      waste_category: string;
+      weight_kg: number;
+      estimated_value_idr: number;
+      deposit_date?: string;
+      notes?: string;
+    }) => {
+      try {
+        const res = await authFetch('/api/deposits', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody.error || 'Gagal mencatat setoran sampah.');
+        }
+        const created: Deposit = await res.json();
+        setDeposits((prev) => [created, ...prev]);
+        showToast(`Setoran ${created.deposit_code} (${created.weight_kg} kg) tercatat!`);
+        pushNotification(`Setoran warga baru: ${created.citizen_name} (${created.weight_kg} kg)`);
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal mencatat setoran.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast, pushNotification]
+  );
+
+  const updateDepositStatus = useCallback(
+    async (id: number, status: string) => {
+      try {
+        const res = await authFetch(`/api/deposits/${id}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status }),
+        });
+        if (!res.ok) throw new Error('Gagal mengubah status setoran.');
+        const updated: Deposit = await res.json();
+        setDeposits((prev) => prev.map((d) => (d.id === id ? updated : d)));
+        showToast(`Setoran ${updated.deposit_code} diubah menjadi ${updated.status}.`);
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal mengubah status.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
+  const deleteDeposit = useCallback(
+    async (id: number) => {
+      try {
+        const res = await authFetch(`/api/deposits/${id}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error('Gagal menghapus setoran.');
+        setDeposits((prev) => prev.filter((d) => d.id !== id));
+        showToast('Data setoran warga berhasil dihapus.');
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal menghapus setoran.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
+  const currentRole: UserRole = currentUser?.role || 'CITIZEN';
+
+  return (
+    <SimpahContext.Provider
+      value={{
+        loading,
+        error,
+        currentUser,
+        currentRole,
+        activeMenu,
+        setActiveMenu,
+        login,
+        registerCitizen,
+        loginWithGoogle,
+        logout,
+        users,
+        drivers,
+        wasteTypes,
+        facilities,
+        transportations,
+        deposits,
+        toast,
+        showToast,
+        notifications,
+        markAllNotificationsRead,
+        refreshData,
+        createTransportation,
+        updateTransportation,
+        deleteTransportation,
+        createDriver,
+        updateDriver,
+        toggleDriverStatus,
+        deleteDriver,
+        createFacility,
+        updateFacility,
+        updateFacilityLoad,
+        deleteFacility,
+        createDeposit,
+        updateDepositStatus,
+        deleteDeposit,
+      }}
+    >
+      {children}
+    </SimpahContext.Provider>
+  );
+};
+
+export function useSimpah(): SimpahContextValue {
+  const ctx = useContext(SimpahContext);
+  if (!ctx) throw new Error('useSimpah must be used within SimpahProvider');
+  return ctx;
+}

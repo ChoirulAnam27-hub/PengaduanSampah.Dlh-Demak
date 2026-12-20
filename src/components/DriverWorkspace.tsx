@@ -1,0 +1,385 @@
+import React, { useMemo, useState } from 'react';
+import { Check, Navigation, Scale, Clock } from 'lucide-react';
+import { useSimpah } from '../context/SimpahContext';
+import { GarbageTruckIllustration } from './EcoIllustrations';
+
+const DRIVER_STEPS = [
+  { step: 1, title: 'Menuju Lokasi', desc: 'Armada bergerak ke titik jemput' },
+  { step: 2, title: 'Memuat Sampah', desc: 'Pengangkutan kontainer di lapangan' },
+  { step: 3, title: 'Menuju TPA', desc: 'Perjalanan ke jembatan timbang TPA' },
+  { step: 4, title: 'Selesai', desc: 'Bongkar muatan & validasi tiket' },
+] as const;
+
+const DEMAK_ORIGINS = [
+  'Kec. Demak Kota (Pasar Bintoro)',
+  'Kec. Mranggen (Pasar Mranggen)',
+  'Kec. Sayung (Kawasan Industri)',
+  'Kec. Karanganyar (Pasar Karanganyar)',
+  'Kec. Wedung (TPS Pesisir)',
+];
+
+export const DriverWorkspace: React.FC = () => {
+  const {
+    currentUser,
+    activeMenu,
+    drivers,
+    wasteTypes,
+    facilities,
+    transportations,
+    createTransportation,
+    showToast,
+  } = useSimpah();
+
+  const activeDriver = useMemo(() => {
+    if (currentUser?.driver_id) {
+      return drivers.find((d) => d.id === currentUser.driver_id) || drivers[0];
+    }
+    return drivers.find((d) => d.status === 'AKTIF') || drivers[0];
+  }, [drivers, currentUser]);
+
+  const [currentStep, setCurrentStep] = useState<number>(2);
+  const [wasteTypeId, setWasteTypeId] = useState<string>('1');
+  const [originLocation, setOriginLocation] = useState<string>(DEMAK_ORIGINS[0]);
+  const [destination, setDestination] = useState<string>('TPA Candisari Mranggen');
+  const [weightKg, setWeightKg] = useState<string>('');
+  const [notes, setNotes] = useState<string>('');
+
+  const addPreset = (amount: number) => {
+    const current = Number(weightKg) || 0;
+    setWeightKg(String(current + amount));
+  };
+
+  const handleSubmitWeight = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeDriver) {
+      showToast('Tidak ada driver aktif yang tersedia.', 'error');
+      return;
+    }
+    if (!weightKg || Number(weightKg) <= 0) {
+      showToast('Masukkan berat bersih muatan sampah terlebih dahulu!', 'error');
+      return;
+    }
+
+    const ok = await createTransportation({
+      driver_id: activeDriver.id,
+      waste_type_id: Number(wasteTypeId),
+      weight_kg: Number(weightKg),
+      origin_location: originLocation,
+      destination,
+      transport_date: '2026-12-16',
+      status: 'Selesai',
+      notes: notes || 'Input cepat operasional driver lapangan',
+    });
+
+    if (ok) {
+      setWeightKg('');
+      setNotes('');
+      setCurrentStep(4);
+    }
+  };
+
+  const driverTrips = useMemo(() => {
+    if (!activeDriver) return [];
+    return transportations.filter((t) => t.driver_id === activeDriver.id);
+  }, [transportations, activeDriver]);
+
+  if (activeMenu === 'driver-history') {
+    return (
+      <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-extrabold text-[#1E293B]">
+              Riwayat Ritase Pribadi ({activeDriver?.name || 'Driver'})
+            </h2>
+            <p className="text-xs text-stone-500">
+              Daftar pengangkutan yang telah diselesaikan dan tersinkron ke Dashboard Admin DLH
+            </p>
+          </div>
+          <span className="text-xs font-bold bg-emerald-50 text-[#064E3B] px-3 py-1 rounded-full border border-emerald-200">
+            {driverTrips.length} Ritase
+          </span>
+        </div>
+
+        <div className="overflow-x-auto rounded-2xl border border-stone-200">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-stone-50 border-b border-stone-200 text-[11px] font-bold uppercase text-stone-500">
+                <th className="py-3 px-4">Tiket</th>
+                <th className="py-3 px-4">Waktu</th>
+                <th className="py-3 px-4">Rute Pengangkutan</th>
+                <th className="py-3 px-4">Jenis Sampah</th>
+                <th className="py-3 px-4 text-right">Berat</th>
+                <th className="py-3 px-4 text-center">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100">
+              {driverTrips.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-stone-400">
+                    Belum ada riwayat ritase hari ini.
+                  </td>
+                </tr>
+              ) : (
+                driverTrips.map((t) => (
+                  <tr key={t.id} className="hover:bg-stone-50">
+                    <td className="py-3 px-4 font-extrabold text-[#064E3B]">{t.ticket_code}</td>
+                    <td className="py-3 px-4 text-stone-600">
+                      {t.transport_date} • {t.transport_time}
+                    </td>
+                    <td className="py-3 px-4 font-semibold text-[#1E293B]">
+                      {t.origin_location} → {t.destination}
+                    </td>
+                    <td className="py-3 px-4">{t.waste_type_name}</td>
+                    <td className="py-3 px-4 text-right font-extrabold text-[#1E293B]">
+                      {Number(t.weight_kg).toLocaleString('id-ID')} kg
+                    </td>
+                    <td className="py-3 px-4 text-center">
+                      <span className="bg-emerald-100 text-emerald-900 px-2.5 py-0.5 rounded-full text-[11px] font-bold">
+                        {t.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* INTERACTIVE STEPPER */}
+      <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#10B981]">
+              Status Operasional Lapangan
+            </span>
+            <h2 className="text-base font-extrabold text-[#1E293B]">
+              Alur Perjalanan Ritase (Klik untuk ubah status perjalanan)
+            </h2>
+          </div>
+          <span className="text-xs font-bold bg-amber-100 text-amber-900 px-3 py-1 rounded-full self-start">
+            Tahap {currentStep} dari 4: {DRIVER_STEPS[currentStep - 1]?.title}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          {DRIVER_STEPS.map((item) => {
+            const isCompleted = currentStep > item.step;
+            const isCurrent = currentStep === item.step;
+            return (
+              <button
+                key={item.step}
+                onClick={() => {
+                  setCurrentStep(item.step);
+                  showToast(`Status perjalanan diperbarui: ${item.title}`);
+                }}
+                className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                  isCurrent
+                    ? 'bg-[#064E3B] text-white border-[#064E3B] shadow-md'
+                    : isCompleted
+                    ? 'bg-emerald-50 text-[#064E3B] border-emerald-300'
+                    : 'bg-[#FAFAF9] text-stone-500 border-stone-200 hover:border-stone-300'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span
+                    className={`w-6 h-6 rounded-full text-xs font-extrabold flex items-center justify-center ${
+                      isCurrent
+                        ? 'bg-[#D97706] text-white'
+                        : isCompleted
+                        ? 'bg-[#10B981] text-white'
+                        : 'bg-stone-200 text-stone-600'
+                    }`}
+                  >
+                    {isCompleted ? <Check className="w-3.5 h-3.5" /> : item.step}
+                  </span>
+                  {isCurrent && (
+                    <span className="text-[10px] font-bold uppercase text-emerald-300">Aktif</span>
+                  )}
+                </div>
+                <p className="text-xs font-extrabold">{item.title}</p>
+                <p className={`text-[11px] mt-0.5 ${isCurrent ? 'text-emerald-100' : 'text-stone-500'}`}>
+                  {item.desc}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* FLEET CARD & QUICK INPUT */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="bg-gradient-to-b from-[#064E3B] to-[#065F46] text-white rounded-3xl p-6 shadow-md flex flex-col justify-between space-y-5">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider bg-white/15 px-3 py-1 rounded-full">
+                Armada Bertugas
+              </span>
+              <span className="text-xs font-bold text-[#34D399]">● {activeDriver?.status || 'AKTIF'}</span>
+            </div>
+
+            <div className="bg-emerald-950/40 rounded-2xl p-3 border border-emerald-400/20 flex justify-center">
+              <GarbageTruckIllustration className="w-48 h-28" />
+            </div>
+
+            <div>
+              <h3 className="text-lg font-extrabold">{activeDriver?.name || 'Sutrisno'}</h3>
+              <p className="text-xs text-emerald-200">
+                {activeDriver?.license_number || 'SIM B2 9821'} • {activeDriver?.phone || '0812-3456-7890'}
+              </p>
+            </div>
+
+            <div className="bg-emerald-950/50 rounded-2xl p-4 border border-emerald-700/60 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-emerald-300">Kendaraan:</span>
+                <span className="font-bold">{activeDriver?.vehicle_number || 'Hino Dutro H 8129 FB'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-emerald-300">Rute Hari Ini:</span>
+                <span className="font-bold text-amber-300 text-right">
+                  {activeDriver?.assigned_route || 'Pasar Bintoro → TPA Candisari'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <button
+            onClick={() => showToast(`Navigasi diarahkan ke ${destination}`)}
+            className="w-full py-3 bg-white text-[#064E3B] hover:bg-emerald-50 font-extrabold text-xs rounded-2xl flex items-center justify-center space-x-2 transition-colors cursor-pointer"
+          >
+            <Navigation className="w-4 h-4" />
+            <span>Navigasi Jembatan Timbang</span>
+          </button>
+        </div>
+
+        {/* QUICK WEIGHT FORM */}
+        <div className="lg:col-span-2 bg-white rounded-3xl p-6 border border-stone-200/80 shadow-xs">
+          <div className="border-b border-stone-100 pb-4 mb-5 flex items-center justify-between">
+            <div>
+              <h3 className="text-lg font-extrabold text-[#1E293B]">Input Cepat Tonase Timbangan</h3>
+              <p className="text-xs text-stone-500">
+                Data langsung tersimpan ke database SQLite &amp; tampil di Dashboard Admin DLH
+              </p>
+            </div>
+            <Clock className="w-5 h-5 text-stone-400" />
+          </div>
+
+          <form onSubmit={handleSubmitWeight} className="space-y-5 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block font-bold text-stone-700 mb-1.5">Jenis Sampah</label>
+                <select
+                  value={wasteTypeId}
+                  onChange={(e) => setWasteTypeId(e.target.value)}
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-3 font-semibold text-[#1E293B]"
+                >
+                  {wasteTypes.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-stone-700 mb-1.5">Fasilitas Tujuan</label>
+                <select
+                  value={destination}
+                  onChange={(e) => setDestination(e.target.value)}
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-3 font-semibold text-[#1E293B]"
+                >
+                  {facilities.map((f) => (
+                    <option key={f.id} value={f.name}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-bold text-stone-700 mb-1.5">Asal Kecamatan / Titik Jemput</label>
+              <select
+                value={originLocation}
+                onChange={(e) => setOriginLocation(e.target.value)}
+                className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-3 font-semibold text-[#1E293B]"
+              >
+                {DEMAK_ORIGINS.map((loc) => (
+                  <option key={loc} value={loc}>
+                    {loc}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <label className="font-bold text-stone-700">Berat Bersih Sampah (Kg)</label>
+                <div className="flex space-x-2">
+                  <button
+                    type="button"
+                    onClick={() => addPreset(500)}
+                    className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] font-bold text-[11px] rounded-lg border border-emerald-200 cursor-pointer"
+                  >
+                    +500 kg
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => addPreset(1000)}
+                    className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] font-bold text-[11px] rounded-lg border border-emerald-200 cursor-pointer"
+                  >
+                    +1000 kg
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => addPreset(2500)}
+                    className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-[#D97706] font-bold text-[11px] rounded-lg border border-amber-200 cursor-pointer"
+                  >
+                    +2500 kg
+                  </button>
+                </div>
+              </div>
+              <div className="relative">
+                <Scale className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  value={weightKg}
+                  onChange={(e) => setWeightKg(e.target.value)}
+                  placeholder="Masukkan berat dalam kg (cth: 3500)"
+                  className="w-full pl-10 pr-12 py-3 bg-[#FAFAF9] border border-stone-200 rounded-xl text-sm font-extrabold text-[#1E293B]"
+                />
+                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-stone-400">
+                  KG
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-bold text-stone-700 mb-1.5">Catatan Lapangan (Opsional)</label>
+              <input
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Kondisi muatan atau kendala rute..."
+                className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-3.5 bg-[#10B981] hover:bg-emerald-600 text-white font-extrabold text-sm rounded-2xl shadow-md transition-colors cursor-pointer"
+            >
+              Simpan &amp; Kirim Tonase ke Pusat DLH
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+};
