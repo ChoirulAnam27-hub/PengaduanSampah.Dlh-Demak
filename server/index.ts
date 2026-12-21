@@ -138,6 +138,20 @@ const depositSchema = z.object({
   notes: z.string().trim().max(500).optional(),
 });
 
+const TRIP_STEP_LABELS: Record<number, string> = {
+  1: 'Menuju Lokasi',
+  2: 'Memuat Sampah',
+  3: 'Menuju TPA',
+  4: 'Selesai',
+};
+
+const activeTripSchema = z.object({
+  driver_id: z.coerce.number().int().positive().optional(),
+  current_step: z.coerce.number().int().min(1).max(4),
+  origin_location: z.string().trim().min(2).max(200),
+  destination: z.string().trim().min(2).max(200),
+});
+
 // Safe async wrapper so errors always flow to Express error middleware
 type AsyncHandler = (req: AuthenticatedRequest, res: Response, next: NextFunction) => Promise<void>;
 const wrapAsync = (fn: AsyncHandler) => (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -317,6 +331,109 @@ async function listDepositsForUser(user: AuthUserPayload) {
        ORDER BY dep.deposit_date DESC, dep.id DESC`,
       [user.id, user.name]
     );
+    return rows;
+  }
+  return [];
+}
+
+async function isDriverActive(driverId: number): Promise<{ exists: boolean; active: boolean }> {
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    'SELECT status FROM drivers WHERE id = ? LIMIT 1',
+    [driverId]
+  );
+  if (rows.length === 0) return { exists: false, active: false };
+  return { exists: true, active: rows[0].status === 'AKTIF' };
+}
+
+function getLast7AmWibEpochSeconds(): number {
+  const now = new Date();
+  // 07:00:00 WIB (UTC+7) equals 00:00:00 UTC of the current UTC date
+  const cutoffMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0);
+  return Math.floor(cutoffMs / 1000);
+}
+
+async function adjustFacilityLoad(
+  target: { id?: number; name?: string },
+  deltaTons: number
+): Promise<void> {
+  if (!Number.isFinite(deltaTons) || deltaTons === 0) return;
+  const whereClause = target.id ? 'id = ?' : 'name = ?';
+  const whereVal = target.id ?? target.name;
+  if (!whereVal) return;
+
+  // Allow overload (> capacity_ton) while clamping floor at 0
+  await pool.execute(
+    `UPDATE facilities
+     SET current_load_ton = ROUND(GREATEST(0, current_load_ton + ?), 2)
+     WHERE ${whereClause}`,
+    [deltaTons, whereVal]
+  );
+}
+
+function isVerifiedDepositStatus(status: unknown): boolean {
+  return status === 'Terverifikasi' || status === 'Selesai';
+}
+
+async function listActiveTripsForUser(user: AuthUserPayload) {
+  // Auto-clean completed (step 4) trips every day at 07:00 WIB so DB stays small
+  await pool.execute(
+    'DELETE FROM active_trips WHERE current_step = 4 AND UNIX_TIMESTAMP(updated_at) < ?',
+    [getLast7AmWibEpochSeconds()]
+  );
+
+  if (user.role === 'ADMIN') {
+    const [rows] = await pool.execute<RowDataPacket[]>(`
+      SELECT
+        at.driver_id,
+        d.name as driver_name,
+        d.vehicle_number as vehicle_number,
+        d.assigned_route as assigned_route,
+        at.current_step,
+        at.status_label,
+        at.origin_location,
+        at.destination,
+        at.updated_at
+      FROM active_trips at
+      JOIN drivers d ON at.driver_id = d.id
+      ORDER BY at.updated_at DESC
+    `);
+    return rows;
+  }
+  if (user.role === 'DRIVER' && user.driver_id) {
+    const [rows] = await pool.execute<RowDataPacket[]>(
+      `SELECT
+        at.driver_id,
+        d.name as driver_name,
+        d.vehicle_number as vehicle_number,
+        d.assigned_route as assigned_route,
+        at.current_step,
+        at.status_label,
+        at.origin_location,
+        at.destination,
+        at.updated_at
+       FROM active_trips at
+       JOIN drivers d ON at.driver_id = d.id
+       WHERE at.driver_id = ?
+       LIMIT 1`,
+      [user.driver_id]
+    );
+    return rows;
+  }
+  if (user.role === 'CITIZEN') {
+    // Public fleet route & step only (no driver personal identity)
+    const [rows] = await pool.execute<RowDataPacket[]>(`
+      SELECT
+        at.driver_id,
+        d.vehicle_number as vehicle_number,
+        at.current_step,
+        at.status_label,
+        at.origin_location,
+        at.destination,
+        at.updated_at
+      FROM active_trips at
+      JOIN drivers d ON at.driver_id = d.id
+      ORDER BY at.updated_at DESC
+    `);
     return rows;
   }
   return [];
@@ -517,6 +634,7 @@ app.get(
     const [facilities] = await pool.execute<RowDataPacket[]>('SELECT * FROM facilities ORDER BY id ASC');
     const transportations = await listTransportationsForUser(user);
     const deposits = await listDepositsForUser(user);
+    const active_trips = await listActiveTripsForUser(user);
 
     res.json({
       users,
@@ -525,6 +643,7 @@ app.get(
       facilities,
       transportations,
       deposits,
+      active_trips,
     });
   })
 );
@@ -621,6 +740,10 @@ app.put(
       [name, phone, license_number, vehicle_number, assigned_route || 'Demak Kota → TPA Candisari', status || 'AKTIF', id]
     );
 
+    if (status === 'NONAKTIF') {
+      await pool.execute('DELETE FROM active_trips WHERE driver_id = ?', [id]);
+    }
+
     if (driverRow.user_id) {
       if (email) {
         await pool.execute('UPDATE users SET name = ?, email = ? WHERE id = ?', [
@@ -661,6 +784,9 @@ app.patch(
 
     const nextStatus = req.body?.status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF';
     await pool.execute('UPDATE drivers SET status = ? WHERE id = ?', [nextStatus, id]);
+    if (nextStatus === 'NONAKTIF') {
+      await pool.execute('DELETE FROM active_trips WHERE driver_id = ?', [id]);
+    }
     const [rows] = await pool.execute<RowDataPacket[]>(
       `SELECT d.*, u.email as email FROM drivers d LEFT JOIN users u ON d.user_id = u.id WHERE d.id = ?`,
       [id]
@@ -734,6 +860,18 @@ app.post(
       return;
     }
 
+    const driverCheck = await isDriverActive(effectiveDriverId);
+    if (!driverCheck.exists) {
+      res.status(404).json({ error: 'Driver tidak ditemukan.' });
+      return;
+    }
+    if (!driverCheck.active) {
+      res.status(403).json({
+        error: 'Armada/driver sedang berstatus NONAKTIF oleh Admin DLH.',
+      });
+      return;
+    }
+
     const [countRows] = await pool.execute<RowDataPacket[]>(
       'SELECT COALESCE(MAX(id), 0) + 1 as nextId FROM transportations'
     );
@@ -762,12 +900,19 @@ app.post(
       ]
     );
 
-    const tons = weight_kg / 1000;
+    await adjustFacilityLoad({ name: destination }, weight_kg / 1000);
+
+    // Keep step 4 ('Selesai') visible in active_trips for 24h (auto-cleaned after 1 day)
     await pool.execute(
-      `UPDATE facilities
-       SET current_load_ton = ROUND(LEAST(capacity_ton, current_load_ton + ?), 2)
-       WHERE name = ?`,
-      [tons, destination]
+      `INSERT INTO active_trips (driver_id, current_step, status_label, origin_location, destination, updated_at)
+       VALUES (?, 4, 'Selesai', ?, ?, CURRENT_TIMESTAMP)
+       ON DUPLICATE KEY UPDATE
+         current_step = 4,
+         status_label = 'Selesai',
+         origin_location = VALUES(origin_location),
+         destination = VALUES(destination),
+         updated_at = CURRENT_TIMESTAMP`,
+      [effectiveDriverId, origin_location, destination]
     );
 
     const [rows] = await pool.execute<RowDataPacket[]>(
@@ -806,11 +951,17 @@ app.put(
       return;
     }
 
-    const [existing] = await pool.execute<RowDataPacket[]>('SELECT id FROM transportations WHERE id = ?', [id]);
+    const [existing] = await pool.execute<RowDataPacket[]>(
+      'SELECT id, weight_kg, destination FROM transportations WHERE id = ?',
+      [id]
+    );
     if (existing.length === 0) {
       res.status(404).json({ error: 'Data ritase tidak ditemukan.' });
       return;
     }
+
+    const prevWeightKg = Number(existing[0].weight_kg);
+    const prevDestination = String(existing[0].destination);
 
     const { driver_id, waste_type_id, weight_kg, origin_location, destination, transport_date, status, notes } =
       parsed.data;
@@ -836,6 +987,13 @@ app.put(
         id,
       ]
     );
+
+    if (prevDestination === destination) {
+      await adjustFacilityLoad({ name: destination }, (weight_kg - prevWeightKg) / 1000);
+    } else {
+      await adjustFacilityLoad({ name: prevDestination }, -(prevWeightKg / 1000));
+      await adjustFacilityLoad({ name: destination }, weight_kg / 1000);
+    }
 
     const [rows] = await pool.execute<RowDataPacket[]>(
       `SELECT
@@ -866,11 +1024,24 @@ app.delete(
       res.status(400).json({ error: 'ID ritase tidak valid.' });
       return;
     }
+    const [existing] = await pool.execute<RowDataPacket[]>(
+      'SELECT id, weight_kg, destination FROM transportations WHERE id = ?',
+      [id]
+    );
+    if (existing.length === 0) {
+      res.status(404).json({ error: 'Data ritase tidak ditemukan.' });
+      return;
+    }
+
     const [result] = await pool.execute<ResultSetHeader>('DELETE FROM transportations WHERE id = ?', [id]);
     if (result.affectedRows === 0) {
       res.status(404).json({ error: 'Data ritase tidak ditemukan.' });
       return;
     }
+    await adjustFacilityLoad(
+      { name: String(existing[0].destination) },
+      -(Number(existing[0].weight_kg) / 1000)
+    );
     res.json({ deleted: true, id });
   })
 );
@@ -919,7 +1090,7 @@ app.post(
         district,
         address,
         capacity_ton,
-        Math.min(capacity_ton, current_load_ton || 0),
+        Math.max(0, current_load_ton || 0),
         recycled_percentage || 0,
         operating_hours || '08:00 - 16:00 WIB',
         accepted_wastes || 'Organik, Anorganik',
@@ -978,7 +1149,7 @@ app.put(
         district,
         address,
         capacity_ton,
-        Math.min(capacity_ton, current_load_ton || 0),
+        Math.max(0, current_load_ton || 0),
         recycled_percentage || 0,
         operating_hours || '08:00 - 16:00 WIB',
         accepted_wastes || 'Organik, Anorganik',
@@ -1009,8 +1180,7 @@ app.patch(
       return;
     }
 
-    const capacityTon = Number(existing[0].capacity_ton);
-    const nextLoad = Math.max(0, Math.min(capacityTon, Number(req.body?.current_load_ton) || 0));
+    const nextLoad = Math.max(0, Number(req.body?.current_load_ton) || 0);
     const nextRecycled = Math.max(0, Math.min(100, Number(req.body?.recycled_percentage) || 0));
 
     await pool.execute(
@@ -1121,7 +1291,10 @@ app.patch(
       return;
     }
 
-    const [existing] = await pool.execute<RowDataPacket[]>('SELECT id FROM deposits WHERE id = ?', [id]);
+    const [existing] = await pool.execute<RowDataPacket[]>(
+      'SELECT id, facility_id, weight_kg, status FROM deposits WHERE id = ?',
+      [id]
+    );
     if (existing.length === 0) {
       res.status(404).json({ error: 'Data setoran tidak ditemukan.' });
       return;
@@ -1131,6 +1304,15 @@ app.patch(
     const nextStatus = allowed.includes(req.body?.status) ? req.body.status : 'Tercatat';
 
     await pool.execute('UPDATE deposits SET status = ? WHERE id = ?', [nextStatus, id]);
+
+    const wasVerified = isVerifiedDepositStatus(existing[0].status);
+    const isNowVerified = isVerifiedDepositStatus(nextStatus);
+    const depositTons = Number(existing[0].weight_kg) / 1000;
+    if (!wasVerified && isNowVerified) {
+      await adjustFacilityLoad({ id: Number(existing[0].facility_id) }, depositTons);
+    } else if (wasVerified && !isNowVerified) {
+      await adjustFacilityLoad({ id: Number(existing[0].facility_id) }, -depositTons);
+    }
 
     const [rows] = await pool.execute<RowDataPacket[]>(
       `SELECT dep.*, f.name as facility_name
@@ -1154,12 +1336,87 @@ app.delete(
       res.status(400).json({ error: 'ID setoran tidak valid.' });
       return;
     }
+    const [existing] = await pool.execute<RowDataPacket[]>(
+      'SELECT id, facility_id, weight_kg, status FROM deposits WHERE id = ?',
+      [id]
+    );
+    if (existing.length === 0) {
+      res.status(404).json({ error: 'Data setoran tidak ditemukan.' });
+      return;
+    }
+
     const [result] = await pool.execute<ResultSetHeader>('DELETE FROM deposits WHERE id = ?', [id]);
     if (result.affectedRows === 0) {
       res.status(404).json({ error: 'Data setoran tidak ditemukan.' });
       return;
     }
+    if (isVerifiedDepositStatus(existing[0].status)) {
+      await adjustFacilityLoad(
+        { id: Number(existing[0].facility_id) },
+        -(Number(existing[0].weight_kg) / 1000)
+      );
+    }
     res.json({ deleted: true, id });
+  })
+);
+
+// --- ACTIVE TRIPS (TEMPORARY LIVE PROGRESS, AUTO-DELETED ON COMPLETION) ---
+app.get(
+  '/api/active-trips',
+  requireAuth,
+  wrapAsync(async (req, res) => {
+    res.json(await listActiveTripsForUser(req.user!));
+  })
+);
+
+app.put(
+  '/api/active-trips',
+  requireAuth,
+  requireRole('DRIVER', 'ADMIN'),
+  wrapAsync(async (req, res) => {
+    const parsed = activeTripSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data perjalanan tidak valid.' });
+      return;
+    }
+
+    const { driver_id, current_step, origin_location, destination } = parsed.data;
+    const effectiveDriverId =
+      req.user?.role === 'DRIVER' && req.user.driver_id ? req.user.driver_id : driver_id;
+
+    if (!effectiveDriverId) {
+      res.status(400).json({ error: 'Driver tidak ditemukan.' });
+      return;
+    }
+
+    const driverCheck = await isDriverActive(effectiveDriverId);
+    if (!driverCheck.exists) {
+      res.status(404).json({ error: 'Driver tidak ditemukan.' });
+      return;
+    }
+    if (!driverCheck.active) {
+      res.status(403).json({
+        error: 'Armada sedang dinonaktifkan oleh Admin DLH.',
+      });
+      return;
+    }
+
+    const statusLabel = TRIP_STEP_LABELS[current_step] || 'Menuju Lokasi';
+    await pool.execute(
+      `INSERT INTO active_trips (driver_id, current_step, status_label, origin_location, destination, updated_at)
+       VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+       ON DUPLICATE KEY UPDATE
+         current_step = VALUES(current_step),
+         status_label = VALUES(status_label),
+         origin_location = VALUES(origin_location),
+         destination = VALUES(destination),
+         updated_at = CURRENT_TIMESTAMP`,
+      [effectiveDriverId, current_step, statusLabel, origin_location, destination]
+    );
+
+    const rows = await listActiveTripsForUser(req.user!);
+    const current = rows.find((r) => Number(r.driver_id) === effectiveDriverId) || null;
+    res.json({ cleared: false, trip: current });
   })
 );
 

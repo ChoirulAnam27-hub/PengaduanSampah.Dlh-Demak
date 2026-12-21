@@ -26,7 +26,7 @@ import { useSimpah } from '../context/SimpahContext';
 import { EcoHeroPatternSVG, GarbageTruckIllustration } from './EcoIllustrations';
 
 export const AdminDashboard: React.FC = () => {
-  const { drivers, facilities, transportations, deposits, setActiveMenu } = useSimpah();
+  const { drivers, facilities, transportations, deposits, activeTrips, setActiveMenu } = useSimpah();
   const [chartMode, setChartMode] = useState<'area' | 'bar'>('area');
 
   const kpi = useMemo(() => {
@@ -180,14 +180,27 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
           <div className="mt-3 flex items-baseline space-x-2">
-            <span className="text-3xl font-extrabold text-[#1E293B]">{kpi.tpaPct}%</span>
+            <span
+              className={`text-3xl font-extrabold ${
+                kpi.tpaPct > 100 ? 'text-red-600' : 'text-[#1E293B]'
+              }`}
+            >
+              {kpi.tpaPct}%
+            </span>
             <span className="text-xs font-bold text-stone-500">
               ({kpi.tpaLoad}/{kpi.tpaCap} T)
             </span>
+            {kpi.tpaPct > 100 && (
+              <span className="text-[10px] font-extrabold bg-red-600 text-white px-2 py-0.5 rounded-full">
+                OVERLOAD
+              </span>
+            )}
           </div>
           <div className="mt-2.5 w-full h-2 bg-stone-100 rounded-full overflow-hidden">
             <div
-              className={`h-full rounded-full ${kpi.tpaPct > 75 ? 'bg-[#D97706]' : 'bg-[#10B981]'}`}
+              className={`h-full rounded-full ${
+                kpi.tpaPct >= 90 ? 'bg-red-600' : kpi.tpaPct >= 75 ? 'bg-[#D97706]' : 'bg-[#10B981]'
+              }`}
               style={{ width: `${Math.min(100, kpi.tpaPct)}%` }}
             />
           </div>
@@ -208,6 +221,75 @@ export const AdminDashboard: React.FC = () => {
             TPS 3R Bintoro, Sayung &amp; Bank Sampah
           </div>
         </div>
+      </div>
+
+      {/* LIVE ARMADA TRACKING (TEMPORARY ACTIVE TRIPS) */}
+      <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center space-x-2.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#10B981] animate-pulse" />
+            <div>
+              <h3 className="text-base font-extrabold text-[#1E293B]">
+                Alur Perjalanan Armada Live ({activeTrips.length} Beroperasi)
+              </h3>
+              <p className="text-xs text-stone-500">
+                Status operasional driver secara real-time (tahap Selesai ter-reset otomatis tiap pukul 07:00 WIB)
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => setActiveMenu('transports')}
+            className="text-xs font-bold text-[#064E3B] hover:underline self-start sm:self-auto cursor-pointer"
+          >
+            Buka Log Pengangkutan →
+          </button>
+        </div>
+
+        {activeTrips.length === 0 ? (
+          <div className="p-4 rounded-xl bg-[#FAFAF9] border border-stone-200/70 text-xs text-stone-500 text-center">
+            Semua armada sedang standby. Status akan muncul otomatis saat driver memilih tahap perjalanan.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {activeTrips.map((trip) => (
+              <div
+                key={trip.driver_id}
+                className="p-4 rounded-2xl bg-[#FAFAF9] border border-emerald-200/80 space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-[#1E293B] truncate">
+                      {trip.driver_name || `Driver #${trip.driver_id}`}
+                    </p>
+                    <p className="text-[11px] text-stone-500 truncate">{trip.vehicle_number}</p>
+                  </div>
+                  <span
+                    className={`text-[10px] font-bold px-2.5 py-1 rounded-full text-white shrink-0 ${
+                      trip.current_step === 4 ? 'bg-[#10B981]' : 'bg-[#064E3B]'
+                    }`}
+                  >
+                    Tahap {trip.current_step}/4 • {trip.status_label}
+                  </span>
+                </div>
+
+                <p className="text-[11px] font-semibold text-[#064E3B] truncate">
+                  {trip.origin_location} → {trip.destination}
+                </p>
+
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[1, 2, 3, 4].map((stepNum) => (
+                    <div
+                      key={stepNum}
+                      className={`h-1.5 rounded-full ${
+                        stepNum <= trip.current_step ? 'bg-[#10B981]' : 'bg-stone-200'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* CHART & RECENT ACTIVITY */}

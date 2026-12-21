@@ -19,6 +19,7 @@ export const AdminTransports: React.FC = () => {
     wasteTypes,
     facilities,
     transportations,
+    activeTrips,
     createTransportation,
     updateTransportation,
     deleteTransportation,
@@ -82,9 +83,10 @@ export const AdminTransports: React.FC = () => {
   }, [transportations, searchQuery, filterWaste, filterStatus]);
 
   const openNewTransportModal = () => {
+    const firstActiveDriver = drivers.find((d) => d.status === 'AKTIF');
     setEditingTransport(null);
     setTransportForm({
-      driver_id: String(drivers[0]?.id || 1),
+      driver_id: String(firstActiveDriver?.id || drivers[0]?.id || 1),
       waste_type_id: String(wasteTypes[0]?.id || 1),
       weight_kg: '',
       origin_location: '',
@@ -231,7 +233,40 @@ export const AdminTransports: React.FC = () => {
 
       {/* TAB 1: LOG PENGANGKUTAN */}
       {tab === 'ritase' && (
-        <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs space-y-5">
+        <div className="space-y-5">
+          {activeTrips.length > 0 && (
+            <div className="bg-emerald-50/70 rounded-2xl p-5 border border-emerald-200 space-y-3">
+              <div className="flex items-center space-x-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#10B981] animate-pulse" />
+                <h3 className="text-sm font-extrabold text-[#064E3B]">
+                  Sedang Dalam Perjalanan ({activeTrips.length} Armada)
+                </h3>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {activeTrips.map((trip) => (
+                  <div
+                    key={trip.driver_id}
+                    className="bg-white rounded-xl p-3.5 border border-emerald-200/80 space-y-1.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-[#1E293B] truncate">
+                        {trip.driver_name || `Driver #${trip.driver_id}`}
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 shrink-0">
+                        {trip.status_label}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-stone-500">{trip.vehicle_number}</p>
+                    <p className="text-[11px] font-semibold text-[#064E3B] truncate">
+                      {trip.origin_location} → {trip.destination}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs space-y-5">
           <div className="flex flex-col md:flex-row gap-3">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -360,6 +395,7 @@ export const AdminTransports: React.FC = () => {
             </table>
           </div>
         </div>
+        </div>
       )}
 
       {/* TAB 2: MASTER DRIVER */}
@@ -483,11 +519,18 @@ export const AdminTransports: React.FC = () => {
                     onChange={(e) => setTransportForm({ ...transportForm, driver_id: e.target.value })}
                     className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
                   >
-                    {drivers.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} ({d.vehicle_number})
-                      </option>
-                    ))}
+                    {drivers
+                      .filter(
+                        (d) =>
+                          d.status === 'AKTIF' ||
+                          (editingTransport !== null && d.id === editingTransport.driver_id)
+                      )
+                      .map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name} ({d.vehicle_number})
+                          {d.status === 'NONAKTIF' ? ' [NONAKTIF]' : ''}
+                        </option>
+                      ))}
                   </select>
                 </div>
 

@@ -30,6 +30,12 @@ import { AdminReports } from './components/AdminReports';
 import { DriverWorkspace } from './components/DriverWorkspace';
 import { CitizenPortal } from './components/CitizenPortal';
 
+const ROLE_LABELS: Record<'ADMIN' | 'DRIVER' | 'CITIZEN', string> = {
+  ADMIN: 'Admin DLH',
+  DRIVER: 'Sopir Truk',
+  CITIZEN: 'Warga',
+};
+
 const SimpahShell: React.FC = () => {
   const {
     loading,
@@ -297,7 +303,7 @@ const SimpahShell: React.FC = () => {
                     {currentUser?.name}
                   </p>
                   <p className="text-[10px] font-semibold text-[#10B981] leading-tight">
-                    {currentRole}
+                    {ROLE_LABELS[currentRole]}
                   </p>
                 </div>
                 <button

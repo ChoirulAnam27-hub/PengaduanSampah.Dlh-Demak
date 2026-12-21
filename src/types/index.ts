@@ -90,6 +90,18 @@ export interface Deposit {
   notes: string;
 }
 
+export interface ActiveTrip {
+  driver_id: number;
+  driver_name?: string;
+  vehicle_number: string;
+  assigned_route?: string;
+  current_step: number;
+  status_label: string;
+  origin_location: string;
+  destination: string;
+  updated_at: string;
+}
+
 export interface BootstrapPayload {
   users: User[];
   drivers: Driver[];
@@ -97,4 +109,5 @@ export interface BootstrapPayload {
   transportations: Transportation[];
   facilities: Facility[];
   deposits: Deposit[];
+  active_trips?: ActiveTrip[];
 }

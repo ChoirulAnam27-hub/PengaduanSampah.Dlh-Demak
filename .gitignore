@@ -1,1 +1,17 @@
 node_modules
+
+# Environment variables (keep .env.example tracked)
+.env
+.env.local
+.env.*.local
+
+# Local database files & dumps
+*.db
+*.db-journal
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sql
+
+# Debug & runtime logs
+*.log

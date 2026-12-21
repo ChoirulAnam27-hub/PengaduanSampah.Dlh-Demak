@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { MapPin, Recycle, Wallet, Sparkles, Leaf, ShieldCheck } from 'lucide-react';
+import { MapPin, Recycle, Wallet, Sparkles, Leaf, ShieldCheck, Truck } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import { EcoHeroPatternSVG, SortedBinsIllustration } from './EcoIllustrations';
 
@@ -11,7 +11,7 @@ const DEPOSIT_RATES: Record<string, { label: string; rate: number; binCode: stri
 };
 
 export const CitizenPortal: React.FC = () => {
-  const { currentUser, activeMenu, setActiveMenu, facilities, deposits, createDeposit, showToast } =
+  const { currentUser, activeMenu, setActiveMenu, facilities, deposits, activeTrips, createDeposit, showToast } =
     useSimpah();
 
   const [selectedFacilityId, setSelectedFacilityId] = useState<number>(facilities[1]?.id || 1);
@@ -370,6 +370,69 @@ export const CitizenPortal: React.FC = () => {
         </div>
       </div>
 
+      {/* LIVE PUBLIC FLEET PROGRESS (WITHOUT DRIVER PERSONAL DATA) */}
+      <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-xs space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center space-x-2.5">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-[#10B981] flex items-center justify-center shrink-0">
+              <Truck className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-extrabold text-[#1E293B]">
+                Pantauan Armada Angkut Sampah Live
+              </h3>
+              <p className="text-[11px] text-stone-500">
+                Informasi rute dan tahap pengangkutan armada DLH yang sedang bertugas
+              </p>
+            </div>
+          </div>
+          <span className="text-[11px] font-bold bg-emerald-50 text-[#064E3B] px-3 py-1 rounded-full border border-emerald-200 self-start sm:self-auto">
+            {activeTrips.length} Armada Aktif
+          </span>
+        </div>
+
+        {activeTrips.length === 0 ? (
+          <div className="p-3.5 rounded-xl bg-[#FAFAF9] border border-stone-200/70 text-xs text-stone-500 text-center">
+            Saat ini belum ada armada yang sedang dalam perjalanan aktif.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {activeTrips.map((trip) => (
+              <div
+                key={trip.driver_id}
+                className="p-4 rounded-2xl bg-[#FAFAF9] border border-emerald-200/80 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#1E293B] truncate">
+                    {trip.vehicle_number}
+                  </span>
+                  <span
+                    className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full text-white shrink-0 ${
+                      trip.current_step === 4 ? 'bg-[#10B981]' : 'bg-[#064E3B]'
+                    }`}
+                  >
+                    {trip.status_label}
+                  </span>
+                </div>
+                <p className="text-[11px] font-semibold text-[#064E3B] truncate">
+                  {trip.origin_location} → {trip.destination}
+                </p>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[1, 2, 3, 4].map((stepNum) => (
+                    <div
+                      key={stepNum}
+                      className={`h-1.5 rounded-full ${
+                        stepNum <= trip.current_step ? 'bg-[#10B981]' : 'bg-stone-200'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white rounded-2xl border border-stone-200/80 shadow-xs overflow-hidden flex flex-col">
           <div className="p-5 border-b border-stone-100 flex items-center justify-between">
@@ -398,6 +461,7 @@ export const CitizenPortal: React.FC = () => {
             <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-3.5 my-auto">
               {facilities.map((fac) => {
                 const isSelected = activeFacility?.id === fac.id;
+                const isOverload = fac.current_load_ton > fac.capacity_ton;
                 const availableTon = Math.max(0, fac.capacity_ton - fac.current_load_ton).toFixed(1);
                 return (
                   <button
@@ -419,10 +483,17 @@ export const CitizenPortal: React.FC = () => {
                     <div className="min-w-0">
                       <span
                         className={`text-[10px] font-bold uppercase block ${
-                          isSelected ? 'text-amber-300' : 'text-[#10B981]'
+                          isOverload
+                            ? isSelected
+                              ? 'text-red-300'
+                              : 'text-red-600'
+                            : isSelected
+                            ? 'text-amber-300'
+                            : 'text-[#10B981]'
                         }`}
                       >
-                        Kec. {fac.district} • Sisa {availableTon} Ton
+                        Kec. {fac.district} •{' '}
+                        {isOverload ? 'OVERLOAD' : `Sisa ${availableTon} Ton`}
                       </span>
                       <p className="text-xs font-extrabold truncate mt-0.5">{fac.name}</p>
                       <p
@@ -468,6 +539,7 @@ export const CitizenPortal: React.FC = () => {
           <h3 className="text-base font-extrabold text-[#1E293B]">Direktori Fasilitas Demak</h3>
           <div className="space-y-3">
             {facilities.map((f) => {
+              const isOverload = f.current_load_ton > f.capacity_ton;
               const available = Math.max(0, f.capacity_ton - f.current_load_ton).toFixed(1);
               return (
                 <div
@@ -487,8 +559,14 @@ export const CitizenPortal: React.FC = () => {
                   </div>
                   <h4 className="font-bold text-xs text-[#1E293B] mt-1.5">{f.name}</h4>
                   <p className="text-[11px] text-stone-500 mt-0.5">{f.address}</p>
-                  <p className="text-[11px] font-semibold text-[#10B981] mt-1">
-                    Kapasitas Tersedia: {available} Ton
+                  <p
+                    className={`text-[11px] font-semibold mt-1 ${
+                      isOverload ? 'text-red-600' : 'text-[#10B981]'
+                    }`}
+                  >
+                    {isOverload
+                      ? `Status: OVERLOAD (+${(f.current_load_ton - f.capacity_ton).toFixed(1)} Ton)`
+                      : `Kapasitas Tersedia: ${available} Ton`}
                   </p>
                 </div>
               );

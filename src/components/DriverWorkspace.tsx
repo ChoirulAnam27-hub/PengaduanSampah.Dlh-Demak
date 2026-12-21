@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Navigation, Scale, Clock } from 'lucide-react';
+import { Check, Navigation, Scale, Clock, AlertTriangle } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import { GarbageTruckIllustration } from './EcoIllustrations';
 
@@ -26,6 +26,8 @@ export const DriverWorkspace: React.FC = () => {
     wasteTypes,
     facilities,
     transportations,
+    activeTrips,
+    updateActiveTrip,
     createTransportation,
     showToast,
   } = useSimpah();
@@ -37,12 +39,50 @@ export const DriverWorkspace: React.FC = () => {
     return drivers.find((d) => d.status === 'AKTIF') || drivers[0];
   }, [drivers, currentUser]);
 
-  const [currentStep, setCurrentStep] = useState<number>(2);
+  const savedActiveTrip = useMemo(() => {
+    if (!activeDriver) return undefined;
+    return activeTrips.find((t) => t.driver_id === activeDriver.id);
+  }, [activeTrips, activeDriver]);
+
+  const isDriverInactive = activeDriver?.status === 'NONAKTIF';
+
+  const currentStep = savedActiveTrip ? savedActiveTrip.current_step : 0;
   const [wasteTypeId, setWasteTypeId] = useState<string>('1');
   const [originLocation, setOriginLocation] = useState<string>(DEMAK_ORIGINS[0]);
   const [destination, setDestination] = useState<string>('TPA Candisari Mranggen');
   const [weightKg, setWeightKg] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
+
+  const selectedFacility = useMemo(
+    () => facilities.find((f) => f.name === destination),
+    [facilities, destination]
+  );
+  const isDestinationFullOrOverload =
+    Boolean(selectedFacility) && selectedFacility!.current_load_ton >= selectedFacility!.capacity_ton;
+
+  const handleSelectStep = async (step: number, title: string) => {
+    if (!activeDriver) {
+      showToast('Tidak ada driver aktif yang tersedia.', 'error');
+      return;
+    }
+    if (isDriverInactive) {
+      showToast('Armada sedang dinonaktifkan oleh Admin DLH.', 'error');
+      return;
+    }
+    const ok = await updateActiveTrip({
+      driver_id: activeDriver.id,
+      current_step: step,
+      origin_location: originLocation,
+      destination,
+    });
+    if (ok) {
+      if (step === 4) {
+        showToast('Perjalanan selesai (Tahap 4) — akan ter-reset otomatis pukul 07:00 WIB.');
+      } else {
+        showToast(`Status perjalanan live diperbarui: ${title}`);
+      }
+    }
+  };
 
   const addPreset = (amount: number) => {
     const current = Number(weightKg) || 0;
@@ -53,6 +93,10 @@ export const DriverWorkspace: React.FC = () => {
     e.preventDefault();
     if (!activeDriver) {
       showToast('Tidak ada driver aktif yang tersedia.', 'error');
+      return;
+    }
+    if (isDriverInactive) {
+      showToast('Armada sedang dinonaktifkan oleh Admin DLH.', 'error');
       return;
     }
     if (!weightKg || Number(weightKg) <= 0) {
@@ -74,7 +118,6 @@ export const DriverWorkspace: React.FC = () => {
     if (ok) {
       setWeightKg('');
       setNotes('');
-      setCurrentStep(4);
     }
   };
 
@@ -150,6 +193,19 @@ export const DriverWorkspace: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {isDriverInactive && (
+        <div className="bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl p-4 flex items-start space-x-3 shadow-xs">
+          <AlertTriangle className="w-5 h-5 text-[#D97706] shrink-0 mt-0.5" />
+          <div className="text-xs space-y-0.5">
+            <p className="font-extrabold">Armada Anda sedang dinonaktifkan oleh Admin DLH</p>
+            <p className="text-amber-900/90">
+              Alur Perjalanan Ritase dan Input Tonase Timbangan dinonaktifkan sementara. Anda tetap dapat melihat{' '}
+              <b>Riwayat Ritase Pribadi</b>.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* INTERACTIVE STEPPER */}
       <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
@@ -162,7 +218,9 @@ export const DriverWorkspace: React.FC = () => {
             </h2>
           </div>
           <span className="text-xs font-bold bg-amber-100 text-amber-900 px-3 py-1 rounded-full self-start">
-            Tahap {currentStep} dari 4: {DRIVER_STEPS[currentStep - 1]?.title}
+            {currentStep === 0
+              ? 'Standby • Klik tahap 1-4 untuk mulai ritase live'
+              : `Tahap ${currentStep} dari 4: ${DRIVER_STEPS[currentStep - 1]?.title}`}
           </span>
         </div>
 
@@ -173,11 +231,11 @@ export const DriverWorkspace: React.FC = () => {
             return (
               <button
                 key={item.step}
-                onClick={() => {
-                  setCurrentStep(item.step);
-                  showToast(`Status perjalanan diperbarui: ${item.title}`);
-                }}
-                className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                disabled={isDriverInactive}
+                onClick={() => handleSelectStep(item.step, item.title)}
+                className={`p-4 rounded-2xl border text-left transition-all ${
+                  isDriverInactive ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                } ${
                   isCurrent
                     ? 'bg-[#064E3B] text-white border-[#064E3B] shadow-md'
                     : isCompleted
@@ -219,7 +277,13 @@ export const DriverWorkspace: React.FC = () => {
               <span className="text-[11px] font-bold uppercase tracking-wider bg-white/15 px-3 py-1 rounded-full">
                 Armada Bertugas
               </span>
-              <span className="text-xs font-bold text-[#34D399]">● {activeDriver?.status || 'AKTIF'}</span>
+              <span
+                className={`text-xs font-bold ${
+                  isDriverInactive ? 'text-amber-300' : 'text-[#34D399]'
+                }`}
+              >
+                ● {activeDriver?.status || 'AKTIF'}
+              </span>
             </div>
 
             <div className="bg-emerald-950/40 rounded-2xl p-3 border border-emerald-400/20 flex justify-center">
@@ -268,7 +332,8 @@ export const DriverWorkspace: React.FC = () => {
             <Clock className="w-5 h-5 text-stone-400" />
           </div>
 
-          <form onSubmit={handleSubmitWeight} className="space-y-5 text-xs">
+          <form onSubmit={handleSubmitWeight}>
+            <fieldset disabled={isDriverInactive} className="space-y-5 text-xs disabled:opacity-60">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block font-bold text-stone-700 mb-1.5">Jenis Sampah</label>
@@ -295,9 +360,20 @@ export const DriverWorkspace: React.FC = () => {
                   {facilities.map((f) => (
                     <option key={f.id} value={f.name}>
                       {f.name}
+                      {f.current_load_ton > f.capacity_ton
+                        ? ' [OVERLOAD]'
+                        : f.current_load_ton >= f.capacity_ton
+                        ? ' [PENUH]'
+                        : ''}
                     </option>
                   ))}
                 </select>
+                {isDestinationFullOrOverload && selectedFacility && (
+                  <p className="mt-1.5 text-[11px] font-bold text-red-600">
+                    Peringatan: {selectedFacility.name} sudah mencapai {selectedFacility.current_load_ton}/
+                    {selectedFacility.capacity_ton} Ton. Pengiriman tetap tersimpan sebagai overload.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -373,10 +449,12 @@ export const DriverWorkspace: React.FC = () => {
 
             <button
               type="submit"
-              className="w-full py-3.5 bg-[#10B981] hover:bg-emerald-600 text-white font-extrabold text-sm rounded-2xl shadow-md transition-colors cursor-pointer"
+              disabled={isDriverInactive}
+              className="w-full py-3.5 bg-[#10B981] hover:bg-emerald-600 disabled:bg-stone-300 disabled:cursor-not-allowed text-white font-extrabold text-sm rounded-2xl shadow-md transition-colors cursor-pointer"
             >
               Simpan &amp; Kirim Tonase ke Pusat DLH
             </button>
+            </fieldset>
           </form>
         </div>
       </div>

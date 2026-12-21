@@ -84,6 +84,18 @@ export async function initDatabase(): Promise<Pool> {
   await ensureColumnExists('deposits', 'user_id', 'INT NULL');
 
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS active_trips (
+      driver_id INT PRIMARY KEY,
+      current_step TINYINT NOT NULL,
+      status_label VARCHAR(50) NOT NULL,
+      origin_location VARCHAR(200) NOT NULL,
+      destination VARCHAR(200) NOT NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      CONSTRAINT fk_active_trip_driver FOREIGN KEY (driver_id) REFERENCES drivers(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB;
+  `);
+
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS waste_types (
       id INT AUTO_INCREMENT PRIMARY KEY,
       code VARCHAR(20) NOT NULL UNIQUE,
