@@ -90,6 +90,21 @@ export interface Deposit {
   notes: string;
 }
 
+export interface Withdrawal {
+  id: number;
+  withdrawal_code: string;
+  user_id?: number | null;
+  citizen_name: string;
+  facility_id: number;
+  facility_name?: string;
+  amount_idr: number;
+  method: 'TUNAI' | 'TRANSFER';
+  account_info: string;
+  status: 'Menunggu' | 'Disetujui' | 'Ditolak';
+  notes: string;
+  created_at: string;
+}
+
 export interface ActiveTrip {
   driver_id: number;
   driver_name?: string;
@@ -109,5 +124,6 @@ export interface BootstrapPayload {
   transportations: Transportation[];
   facilities: Facility[];
   deposits: Deposit[];
+  withdrawals?: Withdrawal[];
   active_trips?: ActiveTrip[];
 }

@@ -156,6 +156,24 @@ export async function initDatabase(): Promise<Pool> {
     ) ENGINE=InnoDB;
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS withdrawals (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      withdrawal_code VARCHAR(50) NOT NULL UNIQUE,
+      user_id INT NULL,
+      citizen_name VARCHAR(150) NOT NULL,
+      facility_id INT NOT NULL,
+      amount_idr INT NOT NULL,
+      method ENUM('TUNAI', 'TRANSFER') NOT NULL DEFAULT 'TUNAI',
+      account_info VARCHAR(200) NOT NULL DEFAULT '',
+      status ENUM('Menunggu', 'Disetujui', 'Ditolak') NOT NULL DEFAULT 'Menunggu',
+      notes TEXT NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT fk_withdrawal_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+      CONSTRAINT fk_withdrawal_facility FOREIGN KEY (facility_id) REFERENCES facilities(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB;
+  `);
+
   const [rows] = await pool.query<RowDataPacket[]>('SELECT COUNT(*) as count FROM users');
   if (Number(rows[0]?.count || 0) === 0) {
     await seedDatabase();

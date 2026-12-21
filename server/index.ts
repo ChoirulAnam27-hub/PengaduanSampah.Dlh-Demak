@@ -634,6 +634,7 @@ app.get(
     const [facilities] = await pool.execute<RowDataPacket[]>('SELECT * FROM facilities ORDER BY id ASC');
     const transportations = await listTransportationsForUser(user);
     const deposits = await listDepositsForUser(user);
+    const withdrawals = await listWithdrawalsForUser(user);
     const active_trips = await listActiveTripsForUser(user);
 
     res.json({
@@ -643,6 +644,7 @@ app.get(
       facilities,
       transportations,
       deposits,
+      withdrawals,
       active_trips,
     });
   })
@@ -1397,6 +1399,133 @@ app.delete(
       );
     }
     res.json({ deleted: true, id });
+  })
+);
+
+// --- WITHDRAWALS (PENARIKAN SALDO BANK SAMPAH) ---
+async function listWithdrawalsForUser(user: { id: number; role: string }): Promise<RowDataPacket[]> {
+  if (user.role === 'ADMIN') {
+    const [rows] = await pool.execute<RowDataPacket[]>(
+      `SELECT w.*, f.name as facility_name
+       FROM withdrawals w
+       JOIN facilities f ON w.facility_id = f.id
+       ORDER BY w.id DESC`
+    );
+    return rows;
+  }
+  if (user.role === 'CITIZEN') {
+    const [rows] = await pool.execute<RowDataPacket[]>(
+      `SELECT w.*, f.name as facility_name
+       FROM withdrawals w
+       JOIN facilities f ON w.facility_id = f.id
+       WHERE w.user_id = ?
+       ORDER BY w.id DESC`,
+      [user.id]
+    );
+    return rows;
+  }
+  return [];
+}
+
+const createWithdrawalSchema = z.object({
+  facility_id: z.coerce.number().int().positive('Fasilitas Bank Sampah wajib dipilih.'),
+  amount_idr: z.coerce.number().int('Nominal harus bilangan bulat.').min(1000, 'Minimal penarikan Rp 1.000.'),
+  method: z.enum(['TUNAI', 'TRANSFER']),
+  account_info: z.string().trim().max(200).optional().default(''),
+  notes: z.string().trim().max(500).optional().default(''),
+});
+
+app.post(
+  '/api/withdrawals',
+  requireAuth,
+  requireRole('CITIZEN', 'ADMIN'),
+  wrapAsync(async (req, res) => {
+    const user = req.user!;
+    const parsed = createWithdrawalSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data penarikan tidak valid.' });
+      return;
+    }
+
+    const { facility_id, amount_idr, method, account_info, notes } = parsed.data;
+    if (method === 'TRANSFER' && !account_info.trim()) {
+      res.status(400).json({ error: 'Nomor rekening / e-wallet wajib diisi untuk metode TRANSFER.' });
+      return;
+    }
+
+    const [depRows] = await pool.execute<RowDataPacket[]>(
+      `SELECT COALESCE(SUM(estimated_value_idr), 0) as total_verified
+       FROM deposits
+       WHERE (user_id = ? OR LOWER(citizen_name) = LOWER(?))
+         AND status IN ('Terverifikasi', 'Selesai')`,
+      [user.id, user.name]
+    );
+    const [wdRows] = await pool.execute<RowDataPacket[]>(
+      `SELECT COALESCE(SUM(amount_idr), 0) as total_withdrawn
+       FROM withdrawals
+       WHERE user_id = ? AND status IN ('Menunggu', 'Disetujui')`,
+      [user.id]
+    );
+
+    const availableBalance =
+      Number(depRows[0]?.total_verified || 0) - Number(wdRows[0]?.total_withdrawn || 0);
+
+    if (amount_idr > availableBalance) {
+      res.status(400).json({
+        error: `Saldo terverifikasi tidak mencukupi. Maksimal yang dapat ditarik: Rp ${Math.max(0, availableBalance).toLocaleString('id-ID')}.`,
+      });
+      return;
+    }
+
+    const withdrawal_code = `WDR-${Date.now().toString().slice(-6)}`;
+    const [result] = await pool.execute<ResultSetHeader>(
+      `INSERT INTO withdrawals (withdrawal_code, user_id, citizen_name, facility_id, amount_idr, method, account_info, status, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'Menunggu', ?)`,
+      [withdrawal_code, user.id, user.name, facility_id, amount_idr, method, account_info, notes]
+    );
+
+    const [rows] = await pool.execute<RowDataPacket[]>(
+      `SELECT w.*, f.name as facility_name
+       FROM withdrawals w
+       JOIN facilities f ON w.facility_id = f.id
+       WHERE w.id = ?`,
+      [result.insertId]
+    );
+    res.status(201).json(rows[0]);
+  })
+);
+
+app.patch(
+  '/api/withdrawals/:id/status',
+  requireAuth,
+  requireRole('ADMIN'),
+  wrapAsync(async (req, res) => {
+    const id = parsePositiveId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'ID penarikan tidak valid.' });
+      return;
+    }
+    const status = req.body?.status;
+    if (status !== 'Disetujui' && status !== 'Ditolak') {
+      res.status(400).json({ error: 'Status harus Disetujui atau Ditolak.' });
+      return;
+    }
+
+    const [existing] = await pool.execute<RowDataPacket[]>('SELECT id FROM withdrawals WHERE id = ?', [id]);
+    if (existing.length === 0) {
+      res.status(404).json({ error: 'Data penarikan tidak ditemukan.' });
+      return;
+    }
+
+    await pool.execute('UPDATE withdrawals SET status = ? WHERE id = ?', [status, id]);
+    const [rows] = await pool.execute<RowDataPacket[]>(
+      `SELECT w.*, f.name as facility_name
+       FROM withdrawals w
+       JOIN facilities f ON w.facility_id = f.id
+       WHERE w.id = ?`,
+      [id]
+    );
+    res.json(rows[0]);
   })
 );
 

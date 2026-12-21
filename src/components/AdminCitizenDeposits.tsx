@@ -1,12 +1,41 @@
-import React, { useMemo, useState } from 'react';
-import { Search, Filter, Wallet, Users, CheckCircle2, Trash2, Scale } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Search, Filter, Wallet, Users, CheckCircle2, Trash2, Scale, Download, XCircle } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 
-export const AdminCitizenDeposits: React.FC = () => {
-  const { deposits, updateDepositStatus, deleteDeposit } = useSimpah();
+export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdrawals' }> = ({
+  initialTab = 'deposits',
+}) => {
+  const { deposits, updateDepositStatus, deleteDeposit, withdrawals, updateWithdrawalStatus } = useSimpah();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [activeTab, setActiveTab] = useState<'deposits' | 'withdrawals'>(initialTab);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const [deleteId, setDeleteId] = useState<{ id: number; code: string } | null>(null);
+
+  const handleExportCsv = () => {
+    const header = ['Kode', 'Tanggal', 'Nama Warga', 'Fasilitas', 'Kategori Sampah', 'Berat (kg)', 'Nilai (Rp)', 'Status'];
+    const rows = filtered.map((d) => [
+      d.deposit_code,
+      d.deposit_date,
+      `"${d.citizen_name.replace(/"/g, '""')}"`,
+      `"${(d.facility_name || '').replace(/"/g, '""')}"`,
+      `"${d.waste_category.replace(/"/g, '""')}"`,
+      d.weight_kg,
+      d.estimated_value_idr,
+      d.status,
+    ]);
+    const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `rekap-setoran-warga-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -24,10 +53,19 @@ export const AdminCitizenDeposits: React.FC = () => {
 
   const summary = useMemo(() => {
     const validDeposits = deposits.filter((d) => d.status !== 'Ditolak');
-    const totalBalance = validDeposits.reduce((s, d) => s + Number(d.estimated_value_idr), 0);
-    const verifiedBalance = deposits
-      .filter((d) => d.status === 'Terverifikasi' || d.status === 'Selesai')
-      .reduce((s, d) => s + Number(d.estimated_value_idr), 0);
+    const approvedWithdrawn = withdrawals
+      .filter((w) => w.status === 'Disetujui')
+      .reduce((s, w) => s + Number(w.amount_idr), 0);
+    const totalBalance = Math.max(
+      0,
+      validDeposits.reduce((s, d) => s + Number(d.estimated_value_idr), 0) - approvedWithdrawn
+    );
+    const verifiedBalance = Math.max(
+      0,
+      deposits
+        .filter((d) => d.status === 'Terverifikasi' || d.status === 'Selesai')
+        .reduce((s, d) => s + Number(d.estimated_value_idr), 0) - approvedWithdrawn
+    );
     const totalWeight = validDeposits.reduce((s, d) => s + Number(d.weight_kg), 0);
 
     const perCitizen: Record<
@@ -44,6 +82,15 @@ export const AdminCitizenDeposits: React.FC = () => {
       perCitizen[d.citizen_name].balance += Number(d.estimated_value_idr);
     }
 
+    for (const w of withdrawals) {
+      if (w.status === 'Disetujui' && perCitizen[w.citizen_name]) {
+        perCitizen[w.citizen_name].balance = Math.max(
+          0,
+          perCitizen[w.citizen_name].balance - Number(w.amount_idr)
+        );
+      }
+    }
+
     return {
       totalBalance,
       verifiedBalance,
@@ -51,6 +98,95 @@ export const AdminCitizenDeposits: React.FC = () => {
       citizenBalances: Object.values(perCitizen).sort((a, b) => b.balance - a.balance),
     };
   }, [deposits]);
+
+  if (activeTab === 'withdrawals') {
+    return (
+      <div className="space-y-6">
+        <div className="bg-white rounded-2xl border border-stone-200/80 shadow-xs p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-extrabold text-[#1E293B]">
+                Permintaan Penarikan Saldo Warga ({withdrawals.length})
+              </h3>
+              <p className="text-xs text-stone-500">
+                Setujui atau tolak pengajuan pencairan saldo tabungan sampah warga.
+              </p>
+            </div>
+          </div>
+
+          {withdrawals.length === 0 ? (
+            <p className="text-xs text-stone-400 py-8 text-center">Belum ada permintaan penarikan saldo.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead>
+                  <tr className="border-b border-stone-200 text-stone-500 uppercase text-[11px]">
+                    <th className="py-2.5 px-3">Kode</th>
+                    <th className="py-2.5 px-3">Warga</th>
+                    <th className="py-2.5 px-3">Metode & Tujuan</th>
+                    <th className="py-2.5 px-3">Nominal</th>
+                    <th className="py-2.5 px-3">Status</th>
+                    <th className="py-2.5 px-3 text-center">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {withdrawals.map((w) => (
+                    <tr key={w.id} className="hover:bg-stone-50/70">
+                      <td className="py-2.5 px-3 font-mono font-bold text-[#064E3B]">{w.withdrawal_code}</td>
+                      <td className="py-2.5 px-3 font-semibold text-stone-800">{w.citizen_name}</td>
+                      <td className="py-2.5 px-3 text-stone-600">
+                        {w.method} {w.account_info ? `• ${w.account_info}` : ''}
+                      </td>
+                      <td className="py-2.5 px-3 font-bold text-stone-900">
+                        Rp {Number(w.amount_idr).toLocaleString('id-ID')}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                            w.status === 'Disetujui'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : w.status === 'Ditolak'
+                              ? 'bg-red-100 text-red-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {w.status}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-center">
+                        {w.status === 'Menunggu' ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => updateWithdrawalStatus(w.id, 'Disetujui')}
+                              title="Setujui Penarikan"
+                              className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateWithdrawalStatus(w.id, 'Ditolak')}
+                              title="Tolak Penarikan"
+                              className="p-1.5 rounded-lg text-rose-700 hover:bg-rose-100 cursor-pointer"
+                            >
+                              <XCircle className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-stone-400">-</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -168,6 +304,18 @@ export const AdminCitizenDeposits: React.FC = () => {
                 <option value="Ditolak">Ditolak</option>
               </select>
             </div>
+          </div>
+
+          {/* EXPORT */}
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              Export Rekap CSV
+            </button>
           </div>
 
           <div className="overflow-x-auto rounded-2xl border border-stone-200">

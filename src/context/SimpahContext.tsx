@@ -10,6 +10,7 @@ import type {
   User,
   UserRole,
   WasteType,
+  Withdrawal,
 } from '../types';
 
 export interface NotificationItem {
@@ -106,6 +107,15 @@ interface SimpahContextValue {
   updateDepositStatus: (id: number, status: string) => Promise<boolean>;
   deleteDeposit: (id: number) => Promise<boolean>;
   updateWasteTypePrice: (id: number, price_per_kg: number) => Promise<boolean>;
+  withdrawals: Withdrawal[];
+  createWithdrawal: (payload: {
+    facility_id: number;
+    amount_idr: number;
+    method: 'TUNAI' | 'TRANSFER';
+    account_info?: string;
+    notes?: string;
+  }) => Promise<boolean>;
+  updateWithdrawalStatus: (id: number, status: 'Disetujui' | 'Ditolak') => Promise<boolean>;
 }
 
 const SimpahContext = createContext<SimpahContextValue | null>(null);
@@ -124,6 +134,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [facilities, setFacilities] = useState<Facility[]>([]);
   const [transportations, setTransportations] = useState<Transportation[]>([]);
   const [deposits, setDeposits] = useState<Deposit[]>([]);
+  const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
   const [activeTrips, setActiveTrips] = useState<ActiveTrip[]>([]);
 
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -215,6 +226,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setFacilities(data.facilities);
       setTransportations(data.transportations);
       setDeposits(data.deposits);
+      setWithdrawals(data.withdrawals || []);
       setActiveTrips(data.active_trips || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal terhubung ke server database SIMPAH.');
@@ -758,6 +770,58 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [authFetch, showToast]
   );
 
+  const createWithdrawal = useCallback(
+    async (payload: {
+      facility_id: number;
+      amount_idr: number;
+      method: 'TUNAI' | 'TRANSFER';
+      account_info?: string;
+      notes?: string;
+    }) => {
+      try {
+        const res = await authFetch('/api/withdrawals', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || 'Gagal mengajukan penarikan saldo.');
+        }
+        const created: Withdrawal = await res.json();
+        setWithdrawals((prev) => [created, ...prev]);
+        showToast(`Pengajuan penarikan ${created.withdrawal_code} sebesar Rp ${created.amount_idr.toLocaleString('id-ID')} terkirim.`);
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal mengajukan penarikan saldo.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
+  const updateWithdrawalStatus = useCallback(
+    async (id: number, status: 'Disetujui' | 'Ditolak') => {
+      try {
+        const res = await authFetch(`/api/withdrawals/${id}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status }),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || 'Gagal memperbarui status penarikan.');
+        }
+        const updated: Withdrawal = await res.json();
+        setWithdrawals((prev) => prev.map((w) => (w.id === id ? updated : w)));
+        showToast(`Penarikan ${updated.withdrawal_code} diubah menjadi ${updated.status}.`);
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal memperbarui status penarikan.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
   const currentRole: UserRole = currentUser?.role || 'CITIZEN';
 
   return (
@@ -801,6 +865,9 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updateDepositStatus,
         deleteDeposit,
         updateWasteTypePrice,
+        withdrawals,
+        createWithdrawal,
+        updateWithdrawalStatus,
       }}
     >
       {children}

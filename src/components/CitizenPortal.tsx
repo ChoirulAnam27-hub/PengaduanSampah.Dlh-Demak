@@ -4,7 +4,7 @@ import { useSimpah } from '../context/SimpahContext';
 import { EcoHeroPatternSVG, SortedBinsIllustration } from './EcoIllustrations';
 
 export const CitizenPortal: React.FC = () => {
-  const { currentUser, activeMenu, setActiveMenu, facilities, deposits, activeTrips, wasteTypes, createDeposit, showToast } =
+  const { currentUser, activeMenu, setActiveMenu, facilities, deposits, activeTrips, wasteTypes, withdrawals, createDeposit, createWithdrawal, showToast } =
     useSimpah();
 
   const [selectedFacilityId, setSelectedFacilityId] = useState<number>(facilities[1]?.id || 1);
@@ -13,6 +13,11 @@ export const CitizenPortal: React.FC = () => {
   const [wasteCategory, setWasteCategory] = useState<string>(wasteTypes[0]?.name || '');
   const [weightKg, setWeightKg] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
+  const [withdrawAmount, setWithdrawAmount] = useState<string>('');
+  const [withdrawMethod, setWithdrawMethod] = useState<'TUNAI' | 'TRANSFER'>('TUNAI');
+  const [withdrawAccount, setWithdrawAccount] = useState<string>('');
+  const [withdrawNotes, setWithdrawNotes] = useState<string>('');
+  const [isWithdrawing, setIsWithdrawing] = useState(false);
 
   useEffect(() => {
     if (!wasteCategory && wasteTypes.length > 0) {
@@ -41,21 +46,67 @@ export const CitizenPortal: React.FC = () => {
       (d) => d.citizen_name.toLowerCase() === citizenName.trim().toLowerCase()
     );
     const activeDeposits = myDeposits.filter((d) => d.status !== 'Ditolak');
-    const totalBalance = activeDeposits.reduce((s, d) => s + Number(d.estimated_value_idr), 0);
-    const verifiedBalance = activeDeposits
+    const grossTotalBalance = activeDeposits.reduce((s, d) => s + Number(d.estimated_value_idr), 0);
+    const grossVerifiedBalance = activeDeposits
       .filter((d) => d.status === 'Selesai' || d.status === 'Terverifikasi')
       .reduce((s, d) => s + Number(d.estimated_value_idr), 0);
-    const pendingBalance = totalBalance - verifiedBalance;
+    const pendingBalance = grossTotalBalance - grossVerifiedBalance;
     const totalWeight = activeDeposits.reduce((s, d) => s + Number(d.weight_kg), 0);
+    const approvedWithdrawn = withdrawals
+      .filter((w) => w.status === 'Disetujui')
+      .reduce((s, w) => s + Number(w.amount_idr), 0);
+    const withdrawnTotal = withdrawals
+      .filter((w) => w.status === 'Menunggu' || w.status === 'Disetujui')
+      .reduce((s, w) => s + Number(w.amount_idr), 0);
+    const totalBalance = Math.max(0, grossTotalBalance - approvedWithdrawn);
+    const verifiedBalance = Math.max(0, grossVerifiedBalance - approvedWithdrawn);
+    const availableBalance = Math.max(0, grossVerifiedBalance - withdrawnTotal);
 
     return {
       totalBalance,
       verifiedBalance,
       pendingBalance,
+      withdrawnTotal,
+      availableBalance,
       totalWeight: totalWeight.toFixed(1),
       count: activeDeposits.length,
     };
-  }, [deposits, citizenName]);
+  }, [deposits, withdrawals, citizenName]);
+
+  const handleWithdrawSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amount = Number(withdrawAmount);
+    if (!Number.isInteger(amount) || amount < 1000) {
+      showToast('Nominal penarikan minimal Rp 1.000.', 'error');
+      return;
+    }
+    if (amount > citizenSummary.availableBalance) {
+      showToast('Nominal melebihi saldo terverifikasi yang dapat ditarik.', 'error');
+      return;
+    }
+    if (withdrawMethod === 'TRANSFER' && !withdrawAccount.trim()) {
+      showToast('Masukkan nomor rekening / e-wallet tujuan transfer.', 'error');
+      return;
+    }
+
+    setIsWithdrawing(true);
+    try {
+      const ok = await createWithdrawal({
+        facility_id: Number(facilityId),
+        amount_idr: amount,
+        method: withdrawMethod,
+        account_info: withdrawAccount.trim(),
+        notes: withdrawNotes.trim(),
+      });
+      if (ok) {
+        setWithdrawAmount('');
+        setWithdrawAccount('');
+        setWithdrawNotes('');
+      }
+    } finally {
+      setIsWithdrawing(false);
+    }
+  };
 
   const handleDepositSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -281,6 +332,150 @@ export const CitizenPortal: React.FC = () => {
     );
   }
 
+  if (activeMenu === 'public-withdraw') {
+    return (
+      <div className="space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <form
+            onSubmit={handleWithdrawSubmit}
+            className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-xs space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold text-[#1E293B]">Ajukan Penarikan Saldo</h3>
+                <p className="text-xs text-stone-500">
+                  Saldo dapat ditarik (Terverifikasi):{' '}
+                  <b className="text-emerald-700">
+                    Rp {citizenSummary.availableBalance.toLocaleString('id-ID')}
+                  </b>
+                </p>
+              </div>
+              <Wallet className="w-5 h-5 text-emerald-600" />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">Nominal Penarikan (Rp)</label>
+                <input
+                  type="number"
+                  min="1000"
+                  step="500"
+                  required
+                  value={withdrawAmount}
+                  onChange={(e) => setWithdrawAmount(e.target.value)}
+                  placeholder="Min. 1000"
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5 font-semibold text-[#1E293B]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">Metode Pencairan</label>
+                <select
+                  value={withdrawMethod}
+                  onChange={(e) => setWithdrawMethod(e.target.value as 'TUNAI' | 'TRANSFER')}
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5 font-semibold text-[#1E293B]"
+                >
+                  <option value="TUNAI">Ambil Tunai di Bank Sampah</option>
+                  <option value="TRANSFER">Transfer Bank / E-Wallet</option>
+                </select>
+              </div>
+            </div>
+
+            {withdrawMethod === 'TRANSFER' && (
+              <div className="text-xs">
+                <label className="block font-bold text-stone-700 mb-1">Nomor Rekening / E-Wallet</label>
+                <input
+                  type="text"
+                  required
+                  value={withdrawAccount}
+                  onChange={(e) => setWithdrawAccount(e.target.value)}
+                  placeholder="Contoh: BRI 1234-5678-90 a.n. Siti"
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5"
+                />
+              </div>
+            )}
+
+            <div className="text-xs">
+              <label className="block font-bold text-stone-700 mb-1">Catatan (Opsional)</label>
+              <input
+                type="text"
+                value={withdrawNotes}
+                onChange={(e) => setWithdrawNotes(e.target.value)}
+                placeholder="Keterangan tambahan"
+                className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isWithdrawing || citizenSummary.availableBalance < 1000}
+              className="w-full py-3 bg-[#064E3B] hover:bg-emerald-900 disabled:opacity-45 text-white font-bold text-sm rounded-xl transition cursor-pointer"
+            >
+              {isWithdrawing ? 'Mengirim Pengajuan...' : 'Ajukan Penarikan Saldo'}
+            </button>
+          </form>
+
+          <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-xs space-y-4">
+            <h3 className="text-base font-extrabold text-[#1E293B]">
+              Riwayat Mutasi Saldo ({deposits.length + withdrawals.length})
+            </h3>
+            {deposits.length === 0 && withdrawals.length === 0 ? (
+              <p className="text-xs text-stone-400 py-6 text-center">Belum ada mutasi saldo.</p>
+            ) : (
+              <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
+                {withdrawals.map((w) => (
+                  <div
+                    key={`w-${w.id}`}
+                    className="p-3.5 rounded-xl bg-amber-50/50 border border-amber-200/70 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <p className="text-xs font-bold text-stone-800">
+                        Penarikan ({w.method}) • {w.withdrawal_code}
+                      </p>
+                      <p className="text-[11px] text-stone-500">
+                        {w.facility_name || 'Bank Sampah'} {w.account_info ? `• ${w.account_info}` : ''}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xs font-extrabold text-rose-600">
+                        - Rp {Number(w.amount_idr).toLocaleString('id-ID')}
+                      </p>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                        {w.status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+                {deposits.map((dep) => (
+                  <div
+                    key={`d-${dep.id}`}
+                    className="p-3.5 rounded-xl bg-[#FAFAF9] border border-stone-200/70 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <p className="text-xs font-bold text-stone-800">
+                        Setoran {dep.waste_category} ({dep.weight_kg} kg)
+                      </p>
+                      <p className="text-[11px] text-stone-500">
+                        {dep.deposit_code} • {dep.deposit_date}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xs font-extrabold text-emerald-600">
+                        + Rp {Number(dep.estimated_value_idr).toLocaleString('id-ID')}
+                      </p>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                        {dep.status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (activeMenu === 'public-edu') {
     return (
       <div className="bg-white rounded-2xl p-6 sm:p-8 border border-stone-200/80 shadow-xs space-y-6">
@@ -347,6 +542,150 @@ export const CitizenPortal: React.FC = () => {
             <div className="pt-2 text-[11px] font-bold text-red-800 border-t border-red-200/70">
               Aksi 3R: Pisahkan dalam wadah tertutup &amp; serahkan ke titik dropbox B3 DLH.
             </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (activeMenu === 'public-withdraw') {
+    return (
+      <div className="space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <form
+            onSubmit={handleWithdrawSubmit}
+            className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-xs space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold text-[#1E293B]">Ajukan Penarikan Saldo</h3>
+                <p className="text-xs text-stone-500">
+                  Saldo dapat ditarik (Terverifikasi):{' '}
+                  <b className="text-emerald-700">
+                    Rp {citizenSummary.availableBalance.toLocaleString('id-ID')}
+                  </b>
+                </p>
+              </div>
+              <Wallet className="w-5 h-5 text-emerald-600" />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">Nominal Penarikan (Rp)</label>
+                <input
+                  type="number"
+                  min="1000"
+                  step="500"
+                  required
+                  value={withdrawAmount}
+                  onChange={(e) => setWithdrawAmount(e.target.value)}
+                  placeholder="Min. 1000"
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5 font-semibold text-[#1E293B]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">Metode Pencairan</label>
+                <select
+                  value={withdrawMethod}
+                  onChange={(e) => setWithdrawMethod(e.target.value as 'TUNAI' | 'TRANSFER')}
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5 font-semibold text-[#1E293B]"
+                >
+                  <option value="TUNAI">Ambil Tunai di Bank Sampah</option>
+                  <option value="TRANSFER">Transfer Bank / E-Wallet</option>
+                </select>
+              </div>
+            </div>
+
+            {withdrawMethod === 'TRANSFER' && (
+              <div className="text-xs">
+                <label className="block font-bold text-stone-700 mb-1">Nomor Rekening / E-Wallet</label>
+                <input
+                  type="text"
+                  required
+                  value={withdrawAccount}
+                  onChange={(e) => setWithdrawAccount(e.target.value)}
+                  placeholder="Contoh: BRI 1234-5678-90 a.n. Siti"
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5"
+                />
+              </div>
+            )}
+
+            <div className="text-xs">
+              <label className="block font-bold text-stone-700 mb-1">Catatan (Opsional)</label>
+              <input
+                type="text"
+                value={withdrawNotes}
+                onChange={(e) => setWithdrawNotes(e.target.value)}
+                placeholder="Keterangan tambahan"
+                className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isWithdrawing || citizenSummary.availableBalance < 1000}
+              className="w-full py-3 bg-[#064E3B] hover:bg-emerald-900 disabled:opacity-45 text-white font-bold text-sm rounded-xl transition cursor-pointer"
+            >
+              {isWithdrawing ? 'Mengirim Pengajuan...' : 'Ajukan Penarikan Saldo'}
+            </button>
+          </form>
+
+          <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-xs space-y-4">
+            <h3 className="text-base font-extrabold text-[#1E293B]">
+              Riwayat Mutasi Saldo ({deposits.length + withdrawals.length})
+            </h3>
+            {deposits.length === 0 && withdrawals.length === 0 ? (
+              <p className="text-xs text-stone-400 py-6 text-center">Belum ada mutasi saldo.</p>
+            ) : (
+              <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
+                {withdrawals.map((w) => (
+                  <div
+                    key={`w-${w.id}`}
+                    className="p-3.5 rounded-xl bg-amber-50/50 border border-amber-200/70 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <p className="text-xs font-bold text-stone-800">
+                        Penarikan ({w.method}) • {w.withdrawal_code}
+                      </p>
+                      <p className="text-[11px] text-stone-500">
+                        {w.facility_name || 'Bank Sampah'} {w.account_info ? `• ${w.account_info}` : ''}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xs font-extrabold text-rose-600">
+                        - Rp {Number(w.amount_idr).toLocaleString('id-ID')}
+                      </p>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                        {w.status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+                {deposits.map((dep) => (
+                  <div
+                    key={`d-${dep.id}`}
+                    className="p-3.5 rounded-xl bg-[#FAFAF9] border border-stone-200/70 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <p className="text-xs font-bold text-stone-800">
+                        Setoran {dep.waste_category} ({dep.weight_kg} kg)
+                      </p>
+                      <p className="text-[11px] text-stone-500">
+                        {dep.deposit_code} • {dep.deposit_date}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xs font-extrabold text-emerald-600">
+                        + Rp {Number(dep.estimated_value_idr).toLocaleString('id-ID')}
+                      </p>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                        {dep.status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

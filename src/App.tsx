@@ -81,6 +81,7 @@ const SimpahShell: React.FC = () => {
     return [
       { id: 'public-map', label: 'Direktori & Peta 3R', icon: MapPin },
       { id: 'public-deposit', label: 'Setor Sampah Daur Ulang', icon: Recycle },
+      { id: 'public-withdraw', label: 'Tabungan & Penarikan Saldo', icon: Wallet },
       { id: 'public-edu', label: 'Edukasi Pemilahan 3R', icon: BookOpen },
     ];
   }, [currentRole]);
@@ -195,21 +196,38 @@ const SimpahShell: React.FC = () => {
             const Icon = item.icon;
             const isActive = activeMenu === item.id;
             return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setActiveMenu(item.id);
-                  setMobileSidebarOpen(false);
-                }}
-                className={`w-full flex items-center space-x-3 px-4 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
-                  isActive
-                    ? 'bg-[#D97706] text-white shadow-lg shadow-amber-950/30'
-                    : 'text-emerald-100/85 hover:bg-emerald-800/70 hover:text-white'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
-              </button>
+              <React.Fragment key={item.id}>
+                <button
+                  onClick={() => {
+                    setActiveMenu(item.id);
+                    setMobileSidebarOpen(false);
+                  }}
+                  className={`w-full flex items-center space-x-3 px-4 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-[#D97706] text-white shadow-lg shadow-amber-950/30'
+                      : 'text-emerald-100/85 hover:bg-emerald-800/70 hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+                {currentRole === 'ADMIN' && item.id === 'citizen-deposits' && (
+                  <button
+                    onClick={() => {
+                      setActiveMenu('citizen-withdrawals');
+                      setMobileSidebarOpen(false);
+                    }}
+                    className={`w-[calc(100%-1.25rem)] ml-5 flex items-center space-x-2.5 px-3.5 py-2.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                      activeMenu === 'citizen-withdrawals'
+                        ? 'bg-[#D97706] text-white shadow-md shadow-amber-950/30'
+                        : 'text-emerald-100/75 hover:bg-emerald-800/60 hover:text-white'
+                    }`}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
+                    <span>Permintaan Penarikan</span>
+                  </button>
+                )}
+              </React.Fragment>
             );
           })}
         </nav>
@@ -345,7 +363,12 @@ const SimpahShell: React.FC = () => {
               {currentRole === 'ADMIN' && activeMenu === 'dashboard' && <AdminDashboard />}
               {currentRole === 'ADMIN' && activeMenu === 'transports' && <AdminTransports />}
               {currentRole === 'ADMIN' && activeMenu === 'facilities' && <AdminFacilities />}
-              {currentRole === 'ADMIN' && activeMenu === 'citizen-deposits' && <AdminCitizenDeposits />}
+              {currentRole === 'ADMIN' && activeMenu === 'citizen-deposits' && (
+                <AdminCitizenDeposits initialTab="deposits" />
+              )}
+              {currentRole === 'ADMIN' && activeMenu === 'citizen-withdrawals' && (
+                <AdminCitizenDeposits initialTab="withdrawals" />
+              )}
               {currentRole === 'ADMIN' && activeMenu === 'waste-prices' && <AdminWastePrices />}
               {currentRole === 'ADMIN' && activeMenu === 'reports' && <AdminReports />}
               {currentRole === 'DRIVER' && <DriverWorkspace />}
