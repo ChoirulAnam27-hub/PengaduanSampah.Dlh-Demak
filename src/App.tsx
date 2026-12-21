@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Wallet,
   LogOut,
+  Banknote,
 } from 'lucide-react';
 import { SimpahProvider, useSimpah } from './context/SimpahContext';
 import { EcoLogoSVG } from './components/EcoIllustrations';
@@ -26,6 +27,7 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { AdminTransports } from './components/AdminTransports';
 import { AdminFacilities } from './components/AdminFacilities';
 import { AdminCitizenDeposits } from './components/AdminCitizenDeposits';
+import { AdminWastePrices } from './components/AdminWastePrices';
 import { AdminReports } from './components/AdminReports';
 import { DriverWorkspace } from './components/DriverWorkspace';
 import { CitizenPortal } from './components/CitizenPortal';
@@ -66,6 +68,7 @@ const SimpahShell: React.FC = () => {
         { id: 'transports', label: 'Pengangkutan & Driver', icon: Truck },
         { id: 'facilities', label: 'Peta & Fasilitas 3R', icon: Factory },
         { id: 'citizen-deposits', label: 'Setoran & Saldo Warga', icon: Wallet },
+        { id: 'waste-prices', label: 'Harga & Jenis Sampah', icon: Banknote },
         { id: 'reports', label: 'Rekapitulasi & Laporan', icon: FileText },
       ];
     }
@@ -343,6 +346,7 @@ const SimpahShell: React.FC = () => {
               {currentRole === 'ADMIN' && activeMenu === 'transports' && <AdminTransports />}
               {currentRole === 'ADMIN' && activeMenu === 'facilities' && <AdminFacilities />}
               {currentRole === 'ADMIN' && activeMenu === 'citizen-deposits' && <AdminCitizenDeposits />}
+              {currentRole === 'ADMIN' && activeMenu === 'waste-prices' && <AdminWastePrices />}
               {currentRole === 'ADMIN' && activeMenu === 'reports' && <AdminReports />}
               {currentRole === 'DRIVER' && <DriverWorkspace />}
               {currentRole === 'CITIZEN' && <CitizenPortal />}

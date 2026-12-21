@@ -795,6 +795,46 @@ app.patch(
   })
 );
 
+const wastePriceSchema = z.object({
+  price_per_kg: z.coerce
+    .number()
+    .int('Harga per kg harus berupa bilangan bulat.')
+    .min(0, 'Harga per kg tidak boleh negatif.')
+    .max(10_000_000, 'Harga per kg terlalu besar.'),
+});
+
+app.patch(
+  '/api/waste-types/:id/price',
+  requireAuth,
+  requireRole('ADMIN'),
+  wrapAsync(async (req, res) => {
+    const id = parsePositiveId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'ID jenis sampah tidak valid.' });
+      return;
+    }
+
+    const parsed = wastePriceSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data harga tidak valid.' });
+      return;
+    }
+
+    const [existing] = await pool.execute<RowDataPacket[]>('SELECT id FROM waste_types WHERE id = ?', [id]);
+    if (existing.length === 0) {
+      res.status(404).json({ error: 'Jenis sampah tidak ditemukan.' });
+      return;
+    }
+
+    await pool.execute('UPDATE waste_types SET price_per_kg = ? WHERE id = ?', [
+      parsed.data.price_per_kg,
+      id,
+    ]);
+    const [rows] = await pool.execute<RowDataPacket[]>('SELECT * FROM waste_types WHERE id = ?', [id]);
+    res.json(rows[0]);
+  })
+);
+
 app.delete(
   '/api/drivers/:id',
   requireAuth,

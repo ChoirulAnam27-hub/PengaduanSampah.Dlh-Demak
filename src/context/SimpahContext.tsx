@@ -105,6 +105,7 @@ interface SimpahContextValue {
   }) => Promise<boolean>;
   updateDepositStatus: (id: number, status: string) => Promise<boolean>;
   deleteDeposit: (id: number) => Promise<boolean>;
+  updateWasteTypePrice: (id: number, price_per_kg: number) => Promise<boolean>;
 }
 
 const SimpahContext = createContext<SimpahContextValue | null>(null);
@@ -697,6 +698,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [authFetch, showToast]
   );
 
+<<<<<<< HEAD
   const updateActiveTrip = useCallback(
     async (payload: {
       driver_id?: number;
@@ -728,6 +730,25 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return true;
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Gagal memperbarui status perjalanan.', 'error');
+=======
+  const updateWasteTypePrice = useCallback(
+    async (id: number, price_per_kg: number) => {
+      try {
+        const res = await authFetch(`/api/waste-types/${id}/price`, {
+          method: 'PATCH',
+          body: JSON.stringify({ price_per_kg }),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || 'Gagal memperbarui harga sampah.');
+        }
+        const updated: WasteType = await res.json();
+        setWasteTypes((prev) => prev.map((wt) => (wt.id === id ? updated : wt)));
+        showToast(`Harga ${updated.name} diperbarui menjadi Rp ${updated.price_per_kg.toLocaleString('id-ID')}/kg.`);
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal memperbarui harga sampah.', 'error');
+>>>>>>> 06815f9 (Update dashboard admin)
         return false;
       }
     },
@@ -776,6 +797,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         createDeposit,
         updateDepositStatus,
         deleteDeposit,
+        updateWasteTypePrice,
       }}
     >
       {children}
