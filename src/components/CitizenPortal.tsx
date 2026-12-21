@@ -1,25 +1,29 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { MapPin, Recycle, Wallet, Sparkles, Leaf, ShieldCheck, Truck } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import { EcoHeroPatternSVG, SortedBinsIllustration } from './EcoIllustrations';
 
-const DEPOSIT_RATES: Record<string, { label: string; rate: number; binCode: string }> = {
-  'Plastik PET / Kardus': { label: 'Plastik PET / Kardus (Rp 2.800/kg)', rate: 2800, binCode: 'ANORG' },
-  'Kertas / Majalah': { label: 'Kertas / Majalah (Rp 2.000/kg)', rate: 2000, binCode: 'ANORG' },
-  'Logam / Kaleng': { label: 'Logam / Kaleng (Rp 4.200/kg)', rate: 4200, binCode: 'ANORG' },
-  'Organik Terpilah': { label: 'Organik Terpilah (Rp 500/kg)', rate: 500, binCode: 'ORG' },
-};
-
 export const CitizenPortal: React.FC = () => {
-  const { currentUser, activeMenu, setActiveMenu, facilities, deposits, activeTrips, createDeposit, showToast } =
+  const { currentUser, activeMenu, setActiveMenu, facilities, deposits, activeTrips, wasteTypes, createDeposit, showToast } =
     useSimpah();
 
   const [selectedFacilityId, setSelectedFacilityId] = useState<number>(facilities[1]?.id || 1);
   const [citizenName, setCitizenName] = useState(currentUser?.name || 'Hj. Siti Aminah');
   const [facilityId, setFacilityId] = useState<string>(String(facilities[1]?.id || 2));
-  const [wasteCategory, setWasteCategory] = useState<string>('Plastik PET / Kardus');
+  const [wasteCategory, setWasteCategory] = useState<string>(wasteTypes[0]?.name || '');
   const [weightKg, setWeightKg] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
+
+  useEffect(() => {
+    if (!wasteCategory && wasteTypes.length > 0) {
+      setWasteCategory(wasteTypes[0].name);
+    }
+  }, [wasteCategory, wasteTypes]);
+
+  const selectedWasteType = useMemo(
+    () => wasteTypes.find((wt) => wt.name === wasteCategory) || wasteTypes[0],
+    [wasteTypes, wasteCategory]
+  );
 
   const activeFacility = useMemo(
     () => facilities.find((f) => f.id === selectedFacilityId) || facilities[0],
@@ -28,9 +32,9 @@ export const CitizenPortal: React.FC = () => {
 
   const estimatedValue = useMemo(() => {
     const w = parseFloat(weightKg) || 0;
-    const rate = DEPOSIT_RATES[wasteCategory]?.rate || 0;
+    const rate = selectedWasteType?.price_per_kg || 0;
     return Math.round(w * rate);
-  }, [weightKg, wasteCategory]);
+  }, [weightKg, selectedWasteType]);
 
   const citizenSummary = useMemo(() => {
     const myDeposits = deposits.filter(
@@ -76,7 +80,7 @@ export const CitizenPortal: React.FC = () => {
   };
 
   if (activeMenu === 'public-deposit') {
-    const activeBinCode = DEPOSIT_RATES[wasteCategory]?.binCode || 'ALL';
+    const activeBinCode = selectedWasteType?.code || 'ALL';
     return (
       <div className="space-y-6">
         {/* KARTU SALDO TABUNGAN SAMPAH WARGA */}
@@ -175,9 +179,9 @@ export const CitizenPortal: React.FC = () => {
                   onChange={(e) => setWasteCategory(e.target.value)}
                   className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-3 font-semibold text-[#1E293B]"
                 >
-                  {Object.entries(DEPOSIT_RATES).map(([key, val]) => (
-                    <option key={key} value={key}>
-                      {val.label}
+                  {wasteTypes.map((wt) => (
+                    <option key={wt.id} value={wt.name}>
+                      {wt.name} (Rp {wt.price_per_kg.toLocaleString('id-ID')}/kg)
                     </option>
                   ))}
                 </select>
@@ -219,7 +223,7 @@ export const CitizenPortal: React.FC = () => {
                     Estimasi Nilai Tabungan Rupiah
                   </span>
                   <span className="text-xs text-emerald-800">
-                    Tarif Rp {(DEPOSIT_RATES[wasteCategory]?.rate || 0).toLocaleString('id-ID')}/kg
+                    Tarif Rp {(selectedWasteType?.price_per_kg || 0).toLocaleString('id-ID')}/kg
                   </span>
                 </div>
               </div>

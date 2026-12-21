@@ -698,7 +698,6 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [authFetch, showToast]
   );
 
-<<<<<<< HEAD
   const updateActiveTrip = useCallback(
     async (payload: {
       driver_id?: number;
@@ -730,7 +729,12 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return true;
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Gagal memperbarui status perjalanan.', 'error');
-=======
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
   const updateWasteTypePrice = useCallback(
     async (id: number, price_per_kg: number) => {
       try {
@@ -748,7 +752,6 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return true;
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Gagal memperbarui harga sampah.', 'error');
->>>>>>> 06815f9 (Update dashboard admin)
         return false;
       }
     },
