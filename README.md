@@ -5,7 +5,7 @@ SIMPAH adalah aplikasi manajemen pengelolaan sampah yang dirancang dengan konsep
 
 ## 👥 Anggota Tim (5 Orang)
 1. **Mohammad Choirul Anam** — NIM `13182420091`
-2. **[Nama Anggota 2]** — NIM `[NIM]`
+2. **Arif Nugroho** — NIM `13182420080`
 3. **[Nama Anggota 3]** — NIM `[NIM]`
 4. **[Nama Anggota 4]** — NIM `[NIM]`
 5. **[Nama Anggota 5]** — NIM `[NIM]`
