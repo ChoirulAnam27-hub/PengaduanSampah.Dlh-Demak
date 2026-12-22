@@ -797,7 +797,7 @@ export const CitizenPortal: React.FC = () => {
             </span>
           </div>
 
-          <div className="flex-1 flex flex-col justify-between">
+          <div className="flex-1 flex flex-col">
             <FacilityLeafletMap
               facilities={facilities}
               selectedFacilityId={activeFacility?.id || selectedFacilityId}

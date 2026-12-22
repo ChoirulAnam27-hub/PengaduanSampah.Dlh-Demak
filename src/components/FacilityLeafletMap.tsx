@@ -90,7 +90,19 @@ export const FacilityLeafletMap: React.FC<FacilityLeafletMapProps> = ({
     mapRef.current = map;
     layerGroupRef.current = group;
 
+    const container = containerRef.current;
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            map.invalidateSize();
+          })
+        : null;
+    if (resizeObserver && container) {
+      resizeObserver.observe(container);
+    }
+
     return () => {
+      resizeObserver?.disconnect();
       map.remove();
       mapRef.current = null;
       layerGroupRef.current = null;
@@ -171,8 +183,8 @@ export const FacilityLeafletMap: React.FC<FacilityLeafletMapProps> = ({
   }, [selectedFacilityId]);
 
   return (
-    <div className="relative w-full h-[360px] bg-stone-100">
-      <div ref={containerRef} className="w-full h-full z-0" />
+    <div className="relative w-full flex-1 min-h-[420px] bg-stone-100">
+      <div ref={containerRef} className="absolute inset-0 z-0" />
       <div className="absolute bottom-3 left-3 z-[400] bg-white/95 backdrop-blur-xs border border-stone-200 rounded-xl px-3 py-2 shadow-sm flex flex-wrap items-center gap-3 text-[10px] font-bold text-stone-700">
         <span className="inline-flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-[#10B981]" /> Aman
