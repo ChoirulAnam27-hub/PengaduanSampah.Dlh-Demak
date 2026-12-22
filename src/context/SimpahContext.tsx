@@ -284,26 +284,64 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     refreshData();
   }, [refreshData]);
 
-  // Poll live active trips and role-based notifications every 5s across users
+  // Real-time WebSocket sync (replaces 5s polling) with auto-reconnect
   useEffect(() => {
     if (!token || !currentUser) return;
-    const timer = window.setInterval(async () => {
-      try {
-        const [tripsRes, notifRes] = await Promise.all([
-          fetch('/api/active-trips', { headers: { Authorization: `Bearer ${token}` } }),
-          fetch('/api/notifications', { headers: { Authorization: `Bearer ${token}` } }),
-        ]);
-        if (tripsRes.ok) {
-          setActiveTrips(await tripsRes.json());
+
+    let closedByUser = false;
+    let ws: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+
+    const connect = () => {
+      if (closedByUser) return;
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}/ws?token=${encodeURIComponent(token)}`;
+      ws = new WebSocket(wsUrl);
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(String(event.data || '{}')) as {
+            type?: string;
+            active_trips?: ActiveTrip[];
+            notifications?: ServerNotification[];
+            facilities?: Facility[];
+            waste_types?: WasteType[];
+            drivers?: Driver[];
+            transportations?: Transportation[];
+            deposits?: Deposit[];
+            withdrawals?: Withdrawal[];
+          };
+          if (msg.type === 'sync') {
+            if (Array.isArray(msg.active_trips)) setActiveTrips(msg.active_trips);
+            if (Array.isArray(msg.notifications)) setServerNotifications(msg.notifications);
+            if (Array.isArray(msg.facilities)) setFacilities(msg.facilities);
+            if (Array.isArray(msg.waste_types)) setWasteTypes(msg.waste_types);
+            if (Array.isArray(msg.drivers)) setDrivers(msg.drivers);
+            if (Array.isArray(msg.transportations)) setTransportations(msg.transportations);
+            if (Array.isArray(msg.deposits)) setDeposits(msg.deposits);
+            if (Array.isArray(msg.withdrawals)) setWithdrawals(msg.withdrawals);
+          }
+        } catch {
+          // Ignore malformed frame
         }
-        if (notifRes.ok) {
-          setServerNotifications(await notifRes.json());
+      };
+
+      ws.onclose = () => {
+        if (!closedByUser) {
+          reconnectTimer = window.setTimeout(connect, 2500);
         }
-      } catch {
-        // Ignore transient network errors during background poll
+      };
+    };
+
+    connect();
+
+    return () => {
+      closedByUser = true;
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        ws.close();
       }
-    }, 5000);
-    return () => window.clearInterval(timer);
+    };
   }, [token, currentUser]);
 
   const login = useCallback(

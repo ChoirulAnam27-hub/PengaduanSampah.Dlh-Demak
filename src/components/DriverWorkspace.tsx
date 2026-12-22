@@ -12,6 +12,14 @@ const DEMAK_ORIGINS = [
   'Kec. Wedung (TPS Pesisir)',
 ];
 
+function getTodayDateInput(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export const DriverWorkspace: React.FC = () => {
   const {
     currentUser,
@@ -104,7 +112,7 @@ export const DriverWorkspace: React.FC = () => {
       weight_kg: Number(weightKg),
       origin_location: originLocation,
       destination,
-      transport_date: '2026-12-16',
+      transport_date: getTodayDateInput(),
       status: 'Selesai',
       notes: notes || 'Input cepat operasional driver lapangan',
     });
@@ -397,7 +405,7 @@ export const DriverWorkspace: React.FC = () => {
             <div>
               <h3 className="text-lg font-extrabold text-[#1E293B]">Input Cepat Tonase Timbangan</h3>
               <p className="text-xs text-stone-500">
-                Data langsung tersimpan ke database SQLite &amp; tampil di Dashboard Admin DLH
+                Data langsung tersimpan ke database MySQL &amp; tampil di Dashboard Admin DLH
               </p>
             </div>
             <Clock className="w-5 h-5 text-stone-400" />

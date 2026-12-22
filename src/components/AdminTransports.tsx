@@ -14,6 +14,14 @@ import { useSimpah } from '../context/SimpahContext';
 import type { Driver, DriverStatus, Transportation } from '../types';
 import { TripMiniTimeline } from './TripTimeline';
 
+function getTodayDateInput(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export const AdminTransports: React.FC = () => {
   const {
     drivers,
@@ -44,7 +52,7 @@ export const AdminTransports: React.FC = () => {
     weight_kg: '',
     origin_location: '',
     destination: 'TPA Candisari Mranggen',
-    transport_date: '2026-12-16',
+    transport_date: getTodayDateInput(),
     status: 'Terverifikasi',
     notes: '',
   });
@@ -92,7 +100,7 @@ export const AdminTransports: React.FC = () => {
       weight_kg: '',
       origin_location: '',
       destination: facilities[0]?.name || 'TPA Candisari Mranggen',
-      transport_date: '2026-12-16',
+      transport_date: getTodayDateInput(),
       status: 'Terverifikasi',
       notes: '',
     });
@@ -505,7 +513,7 @@ export const AdminTransports: React.FC = () => {
                   {editingTransport ? `Edit Ritase ${editingTransport.ticket_code}` : 'Tambah Data Pengangkutan'}
                 </h3>
                 <p className="text-[11px] text-stone-500">
-                  Data tersimpan langsung ke database SQLite SIMPAH
+                  Data tersimpan langsung ke database MySQL SIMPAH
                 </p>
               </div>
               <button

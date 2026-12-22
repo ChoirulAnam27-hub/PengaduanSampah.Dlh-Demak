@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { MapPin, Recycle, Wallet, Sparkles, Leaf, ShieldCheck, Truck } from 'lucide-react';
+import { Recycle, Wallet, Sparkles, Leaf, ShieldCheck, Truck, ExternalLink } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import { EcoHeroPatternSVG, SortedBinsIllustration } from './EcoIllustrations';
 import { TripMiniTimeline } from './TripTimeline';
+import { FacilityLeafletMap } from './FacilityLeafletMap';
 
 export const CitizenPortal: React.FC = () => {
   const { currentUser, activeMenu, setActiveMenu, facilities, deposits, activeTrips, wasteTypes, withdrawals, createDeposit, createWithdrawal, showToast } =
@@ -796,68 +797,15 @@ export const CitizenPortal: React.FC = () => {
             </span>
           </div>
 
-          <div className="relative flex-1 min-h-[340px] bg-gradient-to-br from-emerald-50 via-stone-100 to-amber-50/70 p-6 flex flex-col justify-between">
-            <div
-              className="absolute inset-0 opacity-20"
-              style={{
-                backgroundImage: 'radial-gradient(#064E3B 1px, transparent 1px)',
-                backgroundSize: '22px 22px',
-              }}
+          <div className="flex-1 flex flex-col justify-between">
+            <FacilityLeafletMap
+              facilities={facilities}
+              selectedFacilityId={activeFacility?.id || selectedFacilityId}
+              onSelectFacility={setSelectedFacilityId}
             />
 
-            <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-3.5 my-auto">
-              {facilities.map((fac) => {
-                const isSelected = activeFacility?.id === fac.id;
-                const isOverload = fac.current_load_ton > fac.capacity_ton;
-                const availableTon = Math.max(0, fac.capacity_ton - fac.current_load_ton).toFixed(1);
-                return (
-                  <button
-                    key={fac.id}
-                    onClick={() => setSelectedFacilityId(fac.id)}
-                    className={`p-4 rounded-2xl border text-left transition-all flex items-start space-x-3 cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#064E3B] text-white border-[#064E3B] shadow-lg'
-                        : 'bg-white/95 hover:bg-white text-[#1E293B] border-stone-200 shadow-2xs'
-                    }`}
-                  >
-                    <div
-                      className={`p-2.5 rounded-xl shrink-0 ${
-                        isSelected ? 'bg-[#D97706] text-white' : 'bg-emerald-50 text-[#10B981]'
-                      }`}
-                    >
-                      <MapPin className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <span
-                        className={`text-[10px] font-bold uppercase block ${
-                          isOverload
-                            ? isSelected
-                              ? 'text-red-300'
-                              : 'text-red-600'
-                            : isSelected
-                            ? 'text-amber-300'
-                            : 'text-[#10B981]'
-                        }`}
-                      >
-                        Kec. {fac.district} •{' '}
-                        {isOverload ? 'OVERLOAD' : `Sisa ${availableTon} Ton`}
-                      </span>
-                      <p className="text-xs font-extrabold truncate mt-0.5">{fac.name}</p>
-                      <p
-                        className={`text-[11px] truncate mt-0.5 ${
-                          isSelected ? 'text-emerald-200' : 'text-stone-500'
-                        }`}
-                      >
-                        {fac.accepted_wastes}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
             {activeFacility && (
-              <div className="relative z-10 mt-5 bg-white/95 backdrop-blur-xs border border-stone-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+              <div className="bg-stone-50/90 border-t border-stone-200/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <span className="text-[11px] font-bold text-[#10B981]">
                     Koordinat: {activeFacility.coords} • Jam Buka: {activeFacility.operating_hours}
@@ -867,15 +815,26 @@ export const CitizenPortal: React.FC = () => {
                     Menerima: <b className="text-stone-700">{activeFacility.accepted_wastes}</b>
                   </p>
                 </div>
-                <button
-                  onClick={() => {
-                    setFacilityId(String(activeFacility.id));
-                    setActiveMenu('public-deposit');
-                  }}
-                  className="bg-[#D97706] hover:bg-amber-600 text-white font-bold text-xs px-4 py-2.5 rounded-xl shrink-0 shadow-xs cursor-pointer"
-                >
-                  Setor ke Lokasi Ini →
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(activeFacility.coords)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="bg-white hover:bg-stone-100 text-[#064E3B] border border-stone-200 font-bold text-xs px-3.5 py-2.5 rounded-xl inline-flex items-center gap-1.5 shadow-2xs transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Google Maps</span>
+                  </a>
+                  <button
+                    onClick={() => {
+                      setFacilityId(String(activeFacility.id));
+                      setActiveMenu('public-deposit');
+                    }}
+                    className="bg-[#D97706] hover:bg-amber-600 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-xs cursor-pointer"
+                  >
+                    Setor ke Lokasi Ini →
+                  </button>
+                </div>
               </div>
             )}
           </div>

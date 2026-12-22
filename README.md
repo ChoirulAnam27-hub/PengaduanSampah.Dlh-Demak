@@ -28,8 +28,8 @@ SIMPAH adalah aplikasi manajemen pengelolaan sampah yang dirancang dengan konsep
 
 ## 🛠️ Teknologi yang Digunakan
 
-- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS, Recharts, Lucide React
-- **Backend / Server:** Node.js, Express 5, TypeScript (`server/`)
+- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS, Recharts, Leaflet (peta interaktif), Lucide React
+- **Backend / Server:** Node.js, Express 5, TypeScript, WebSocket (`ws`) untuk sinkronisasi real-time (`server/`)
 - **Basis Data:** MySQL (`mysql2/promise`, Laragon) dengan inisialisasi skema & data awal otomatis (`server/db.ts`)
 - **Keamanan & Autentikasi:** JWT (`jsonwebtoken`), `bcryptjs`, Google OAuth 2.0 (`VITE_GOOGLE_CLIENT_ID`), validasi `zod`, `helmet`, dan `express-rate-limit`
 

@@ -7,8 +7,10 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WebSocketServer, WebSocket } from 'ws';
 import { initDatabase, pool, type ResultSetHeader, type RowDataPacket } from './db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -927,6 +929,7 @@ app.post(
       `SELECT d.*, u.email as email FROM drivers d LEFT JOIN users u ON d.user_id = u.id WHERE d.id = ?`,
       [result.insertId]
     );
+    void broadcastSync(['drivers']);
     res.status(201).json(rows[0]);
   })
 );
@@ -986,6 +989,9 @@ app.put(
       `SELECT d.*, u.email as email FROM drivers d LEFT JOIN users u ON d.user_id = u.id WHERE d.id = ?`,
       [id]
     );
+    void broadcastSync(
+      status === 'NONAKTIF' ? ['drivers', 'active_trips', 'notifications'] : ['drivers', 'notifications']
+    );
     res.json(rows[0]);
   })
 );
@@ -1015,6 +1021,7 @@ app.patch(
       `SELECT d.*, u.email as email FROM drivers d LEFT JOIN users u ON d.user_id = u.id WHERE d.id = ?`,
       [id]
     );
+    void broadcastSync(['drivers', 'active_trips', 'notifications']);
     res.json(rows[0]);
   })
 );
@@ -1055,6 +1062,7 @@ app.patch(
       id,
     ]);
     const [rows] = await pool.execute<RowDataPacket[]>('SELECT * FROM waste_types WHERE id = ?', [id]);
+    void broadcastSync(['waste_types']);
     res.json(rows[0]);
   })
 );
@@ -1080,6 +1088,7 @@ app.delete(
     if (userId) {
       await pool.execute('DELETE FROM users WHERE id = ? AND role = ?', [userId, 'DRIVER']);
     }
+    void broadcastSync(['drivers', 'active_trips', 'notifications']);
     res.json({ deleted: true, id });
   })
 );
@@ -1194,6 +1203,7 @@ app.post(
       [result.insertId]
     );
 
+    void broadcastSync(['transportations', 'facilities', 'active_trips', 'notifications']);
     res.status(201).json(rows[0]);
   })
 );
@@ -1274,6 +1284,7 @@ app.put(
       [id]
     );
 
+    void broadcastSync(['transportations', 'facilities', 'notifications']);
     res.json(rows[0]);
   })
 );
@@ -1306,6 +1317,7 @@ app.delete(
       { name: String(existing[0].destination) },
       -(Number(existing[0].weight_kg) / 1000)
     );
+    void broadcastSync(['transportations', 'facilities', 'notifications']);
     res.json({ deleted: true, id });
   })
 );
@@ -1363,6 +1375,7 @@ app.post(
     );
 
     const [rows] = await pool.execute<RowDataPacket[]>('SELECT * FROM facilities WHERE id = ?', [result.insertId]);
+    void broadcastSync(['facilities', 'notifications']);
     res.status(201).json(rows[0]);
   })
 );
@@ -1423,6 +1436,7 @@ app.put(
     );
 
     const [rows] = await pool.execute<RowDataPacket[]>('SELECT * FROM facilities WHERE id = ?', [id]);
+    void broadcastSync(['facilities', 'notifications']);
     res.json(rows[0]);
   })
 );
@@ -1453,6 +1467,7 @@ app.patch(
     );
 
     const [rows] = await pool.execute<RowDataPacket[]>('SELECT * FROM facilities WHERE id = ?', [id]);
+    void broadcastSync(['facilities', 'notifications']);
     res.json(rows[0]);
   })
 );
@@ -1472,6 +1487,7 @@ app.delete(
       res.status(404).json({ error: 'Fasilitas tidak ditemukan.' });
       return;
     }
+    void broadcastSync(['facilities', 'notifications']);
     res.json({ deleted: true, id });
   })
 );
@@ -1540,6 +1556,7 @@ app.post(
       [result.insertId]
     );
 
+    void broadcastSync(['deposits', 'notifications']);
     res.status(201).json(rows[0]);
   })
 );
@@ -1586,6 +1603,7 @@ app.patch(
       [id]
     );
 
+    void broadcastSync(['deposits', 'facilities', 'notifications']);
     res.json(rows[0]);
   })
 );
@@ -1620,6 +1638,7 @@ app.delete(
         -(Number(existing[0].weight_kg) / 1000)
       );
     }
+    void broadcastSync(['deposits', 'facilities', 'notifications']);
     res.json({ deleted: true, id });
   })
 );
@@ -1713,6 +1732,7 @@ app.post(
        WHERE w.id = ?`,
       [result.insertId]
     );
+    void broadcastSync(['withdrawals', 'notifications']);
     res.status(201).json(rows[0]);
   })
 );
@@ -1747,6 +1767,7 @@ app.patch(
        WHERE w.id = ?`,
       [id]
     );
+    void broadcastSync(['withdrawals', 'notifications']);
     res.json(rows[0]);
   })
 );
@@ -1816,6 +1837,7 @@ app.put(
 
     const rows = await listActiveTripsForUser(req.user!);
     const current = rows.find((r) => Number(r.driver_id) === effectiveDriverId) || null;
+    void broadcastSync(['active_trips', 'notifications']);
     res.json({ cleared: false, trip: current });
   })
 );
@@ -1848,10 +1870,71 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   res.status(500).json({ error: 'Terjadi kesalahan internal pada server.' });
 });
 
+type SyncTopic =
+  | 'active_trips'
+  | 'notifications'
+  | 'facilities'
+  | 'waste_types'
+  | 'drivers'
+  | 'transportations'
+  | 'deposits'
+  | 'withdrawals';
+
+const httpServer = http.createServer(app);
+const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+const wsUsers = new WeakMap<WebSocket, AuthUserPayload>();
+
+wss.on('connection', (ws, req) => {
+  try {
+    const parsedUrl = new URL(req.url || '/', 'http://localhost');
+    const token = parsedUrl.searchParams.get('token') || '';
+    const decoded = jwt.verify(token, JWT_SECRET!) as AuthUserPayload;
+    wsUsers.set(ws, decoded);
+    ws.send(JSON.stringify({ type: 'connected', role: decoded.role }));
+  } catch {
+    ws.close(1008, 'Sesi WebSocket tidak valid.');
+  }
+});
+
+async function broadcastSync(topics: SyncTopic[]): Promise<void> {
+  if (wss.clients.size === 0) return;
+
+  try {
+    const sharedFacilities = topics.includes('facilities')
+      ? (await pool.execute<RowDataPacket[]>('SELECT * FROM facilities ORDER BY id ASC'))[0]
+      : undefined;
+    const sharedWasteTypes = topics.includes('waste_types')
+      ? (await pool.execute<RowDataPacket[]>('SELECT * FROM waste_types ORDER BY id ASC'))[0]
+      : undefined;
+
+    await Promise.all(
+      Array.from(wss.clients).map(async (client) => {
+        if (client.readyState !== WebSocket.OPEN) return;
+        const user = wsUsers.get(client);
+        if (!user) return;
+
+        const payload: Record<string, unknown> = { type: 'sync', topics };
+        if (sharedFacilities) payload.facilities = sharedFacilities;
+        if (sharedWasteTypes) payload.waste_types = sharedWasteTypes;
+        if (topics.includes('active_trips')) payload.active_trips = await listActiveTripsForUser(user);
+        if (topics.includes('notifications')) payload.notifications = await listNotificationsForUser(user);
+        if (topics.includes('drivers')) payload.drivers = await listDriversForUser(user);
+        if (topics.includes('transportations')) payload.transportations = await listTransportationsForUser(user);
+        if (topics.includes('deposits')) payload.deposits = await listDepositsForUser(user);
+        if (topics.includes('withdrawals')) payload.withdrawals = await listWithdrawalsForUser(user);
+
+        client.send(JSON.stringify(payload));
+      })
+    );
+  } catch (err) {
+    console.error('[WS BROADCAST ERROR]', err instanceof Error ? err.message : err);
+  }
+}
+
 initDatabase()
   .then(() => {
-    app.listen(PORT, () => {
-      console.log(`SIMPAH Backend API (Hardened MySQL + Auth) running on http://localhost:${PORT}`);
+    httpServer.listen(PORT, () => {
+      console.log(`SIMPAH Backend API + WebSocket (Hardened MySQL + Auth) running on http://localhost:${PORT}`);
     });
   })
   .catch((err) => {
