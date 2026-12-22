@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Search, Filter, Wallet, Users, CheckCircle2, Trash2, Scale, Download, XCircle } from 'lucide-react';
+import { Search, Filter, Wallet, Users, CheckCircle2, Scale, Download, XCircle } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 
 export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdrawals' }> = ({
   initialTab = 'deposits',
 }) => {
-  const { deposits, updateDepositStatus, deleteDeposit, withdrawals, updateWithdrawalStatus } = useSimpah();
+  const { deposits, updateDepositStatus, withdrawals, updateWithdrawalStatus } = useSimpah();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [activeTab, setActiveTab] = useState<'deposits' | 'withdrawals'>(initialTab);
@@ -13,7 +13,6 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
-  const [deleteId, setDeleteId] = useState<{ id: number; code: string } | null>(null);
 
   const handleExportCsv = () => {
     const header = ['Kode', 'Tanggal', 'Nama Warga', 'Fasilitas', 'Kategori Sampah', 'Berat (kg)', 'Nilai (Rp)', 'Status'];
@@ -374,22 +373,28 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center justify-center space-x-1">
-                          {dep.status === 'Tercatat' && (
-                            <button
-                              onClick={() => updateDepositStatus(dep.id, 'Selesai')}
-                              title="Setujui & Selesaikan"
-                              className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-100 cursor-pointer"
-                            >
-                              <CheckCircle2 className="w-4 h-4" />
-                            </button>
+                          {dep.status === 'Tercatat' ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => updateDepositStatus(dep.id, 'Selesai')}
+                                title="Setujui & Selesaikan"
+                                className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateDepositStatus(dep.id, 'Ditolak')}
+                                title="Tolak Setoran"
+                                className="p-1.5 rounded-lg text-rose-700 hover:bg-rose-100 cursor-pointer"
+                              >
+                                <XCircle className="w-4 h-4" />
+                              </button>
+                            </>
+                          ) : (
+                            <span className="text-stone-400">-</span>
                           )}
-                          <button
-                            onClick={() => setDeleteId({ id: dep.id, code: dep.deposit_code })}
-                            title="Hapus Setoran"
-                            className="p-1.5 rounded-lg text-stone-500 hover:bg-red-100 hover:text-red-700 cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
                         </div>
                       </td>
                     </tr>
@@ -400,35 +405,6 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
           </div>
         </div>
       </div>
-
-      {/* DELETE CONFIRM */}
-      {deleteId && (
-        <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border border-stone-200">
-            <h3 className="text-base font-extrabold text-[#1E293B]">Hapus Laporan Setoran?</h3>
-            <p className="text-xs text-stone-600">
-              Hapus setoran <b>{deleteId.code}</b> secara permanen dari database?
-            </p>
-            <div className="flex justify-end space-x-2 pt-2">
-              <button
-                onClick={() => setDeleteId(null)}
-                className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-600 cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                onClick={async () => {
-                  await deleteDeposit(deleteId.id);
-                  setDeleteId(null);
-                }}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
-              >
-                Ya, Hapus
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

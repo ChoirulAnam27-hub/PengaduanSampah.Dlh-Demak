@@ -110,7 +110,6 @@ interface SimpahContextValue {
     notes?: string;
   }) => Promise<boolean>;
   updateDepositStatus: (id: number, status: string) => Promise<boolean>;
-  deleteDeposit: (id: number) => Promise<boolean>;
   updateWasteTypePrice: (id: number, price_per_kg: number) => Promise<boolean>;
   withdrawals: Withdrawal[];
   createWithdrawal: (payload: {
@@ -760,25 +759,6 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [authFetch, showToast, syncLiveNotifications]
   );
 
-  const deleteDeposit = useCallback(
-    async (id: number) => {
-      try {
-        const res = await authFetch(`/api/deposits/${id}`, { method: 'DELETE' });
-        if (!res.ok) throw new Error('Gagal menghapus setoran.');
-        setDeposits((prev) => prev.filter((d) => d.id !== id));
-        const facRes = await authFetch('/api/facilities');
-        if (facRes.ok) setFacilities(await facRes.json());
-        await syncLiveNotifications();
-        showToast('Data setoran warga berhasil dihapus.');
-        return true;
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Gagal menghapus setoran.', 'error');
-        return false;
-      }
-    },
-    [authFetch, showToast, syncLiveNotifications]
-  );
-
   const updateActiveTrip = useCallback(
     async (payload: {
       driver_id?: number;
@@ -936,7 +916,6 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         deleteFacility,
         createDeposit,
         updateDepositStatus,
-        deleteDeposit,
         updateWasteTypePrice,
         withdrawals,
         createWithdrawal,

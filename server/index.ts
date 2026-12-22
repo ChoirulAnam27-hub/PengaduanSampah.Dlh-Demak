@@ -1612,35 +1612,12 @@ app.delete(
   '/api/deposits/:id',
   requireAuth,
   requireRole('ADMIN'),
-  wrapAsync(async (req, res) => {
-    const id = parsePositiveId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'ID setoran tidak valid.' });
-      return;
-    }
-    const [existing] = await pool.execute<RowDataPacket[]>(
-      'SELECT id, facility_id, weight_kg, status FROM deposits WHERE id = ?',
-      [id]
-    );
-    if (existing.length === 0) {
-      res.status(404).json({ error: 'Data setoran tidak ditemukan.' });
-      return;
-    }
-
-    const [result] = await pool.execute<ResultSetHeader>('DELETE FROM deposits WHERE id = ?', [id]);
-    if (result.affectedRows === 0) {
-      res.status(404).json({ error: 'Data setoran tidak ditemukan.' });
-      return;
-    }
-    if (isVerifiedDepositStatus(existing[0].status)) {
-      await adjustFacilityLoad(
-        { id: Number(existing[0].facility_id) },
-        -(Number(existing[0].weight_kg) / 1000)
-      );
-    }
-    void broadcastSync(['deposits', 'facilities', 'notifications']);
-    res.json({ deleted: true, id });
-  })
+  (_req, res) => {
+    res.status(403).json({
+      error:
+        'Transaksi setoran warga bersifat permanen (audit trail) dan tidak dapat dihapus. Ubah status menjadi Ditolak jika setoran tidak valid.',
+    });
+  }
 );
 
 // --- WITHDRAWALS (PENARIKAN SALDO BANK SAMPAH) ---
