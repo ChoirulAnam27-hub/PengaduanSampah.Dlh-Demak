@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import { EcoHeroPatternSVG, GarbageTruckIllustration } from './EcoIllustrations';
+import { TripMiniTimeline } from './TripTimeline';
 
 export const AdminDashboard: React.FC = () => {
   const { drivers, facilities, transportations, deposits, activeTrips, setActiveMenu } = useSimpah();
@@ -254,38 +255,41 @@ export const AdminDashboard: React.FC = () => {
             {activeTrips.map((trip) => (
               <div
                 key={trip.driver_id}
-                className="p-4 rounded-2xl bg-[#FAFAF9] border border-emerald-200/80 space-y-3"
+                className="p-4 rounded-2xl bg-gradient-to-b from-white to-emerald-50/40 border border-emerald-200/90 shadow-2xs space-y-3"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-extrabold text-[#1E293B] truncate">
-                      {trip.driver_name || `Driver #${trip.driver_id}`}
-                    </p>
-                    <p className="text-[11px] text-stone-500 truncate">{trip.vehicle_number}</p>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        trip.current_step === 4
+                          ? 'bg-emerald-100 text-[#059669]'
+                          : 'bg-[#064E3B] text-white'
+                      }`}
+                    >
+                      <Truck className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-[#1E293B] truncate">
+                        {trip.driver_name || `Driver #${trip.driver_id}`}
+                      </p>
+                      <p className="text-[11px] text-stone-500 truncate">{trip.vehicle_number}</p>
+                    </div>
                   </div>
                   <span
-                    className={`text-[10px] font-bold px-2.5 py-1 rounded-full text-white shrink-0 ${
-                      trip.current_step === 4 ? 'bg-[#10B981]' : 'bg-[#064E3B]'
+                    className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-full text-white shrink-0 ${
+                      trip.current_step === 4 ? 'bg-[#10B981]' : 'bg-[#D97706]'
                     }`}
                   >
-                    Tahap {trip.current_step}/4 • {trip.status_label}
+                    {trip.current_step < 4 && <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />}
+                    {trip.status_label}
                   </span>
                 </div>
 
-                <p className="text-[11px] font-semibold text-[#064E3B] truncate">
+                <div className="px-2.5 py-1.5 rounded-xl bg-emerald-50/80 border border-emerald-200/60 text-[11px] font-semibold text-[#064E3B] truncate">
                   {trip.origin_location} → {trip.destination}
-                </p>
-
-                <div className="grid grid-cols-4 gap-1.5">
-                  {[1, 2, 3, 4].map((stepNum) => (
-                    <div
-                      key={stepNum}
-                      className={`h-1.5 rounded-full ${
-                        stepNum <= trip.current_step ? 'bg-[#10B981]' : 'bg-stone-200'
-                      }`}
-                    />
-                  ))}
                 </div>
+
+                <TripMiniTimeline currentStep={trip.current_step} />
               </div>
             ))}
           </div>

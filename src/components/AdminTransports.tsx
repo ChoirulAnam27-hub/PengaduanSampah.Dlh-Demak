@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import type { Driver, DriverStatus, Transportation } from '../types';
+import { TripMiniTimeline } from './TripTimeline';
 
 export const AdminTransports: React.FC = () => {
   const {
@@ -246,20 +247,25 @@ export const AdminTransports: React.FC = () => {
                 {activeTrips.map((trip) => (
                   <div
                     key={trip.driver_id}
-                    className="bg-white rounded-xl p-3.5 border border-emerald-200/80 space-y-1.5 text-xs"
+                    className="bg-white rounded-2xl p-4 border border-emerald-200/80 space-y-2.5 text-xs shadow-2xs"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-extrabold text-[#1E293B] truncate">
                         {trip.driver_name || `Driver #${trip.driver_id}`}
                       </span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 shrink-0">
+                      <span
+                        className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full text-white shrink-0 ${
+                          trip.current_step === 4 ? 'bg-[#10B981]' : 'bg-[#D97706]'
+                        }`}
+                      >
                         {trip.status_label}
                       </span>
                     </div>
                     <p className="text-[11px] text-stone-500">{trip.vehicle_number}</p>
-                    <p className="text-[11px] font-semibold text-[#064E3B] truncate">
+                    <p className="text-[11px] font-semibold text-[#064E3B] truncate bg-emerald-50/70 px-2.5 py-1 rounded-lg">
                       {trip.origin_location} → {trip.destination}
                     </p>
+                    <TripMiniTimeline currentStep={trip.current_step} />
                   </div>
                 ))}
               </div>

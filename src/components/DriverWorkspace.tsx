@@ -1,14 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Navigation, Scale, Clock, AlertTriangle } from 'lucide-react';
+import { Check, Navigation, Scale, Clock, AlertTriangle, ArrowRight, Radio } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import { GarbageTruckIllustration } from './EcoIllustrations';
-
-const DRIVER_STEPS = [
-  { step: 1, title: 'Menuju Lokasi', desc: 'Armada bergerak ke titik jemput' },
-  { step: 2, title: 'Memuat Sampah', desc: 'Pengangkutan kontainer di lapangan' },
-  { step: 3, title: 'Menuju TPA', desc: 'Perjalanan ke jembatan timbang TPA' },
-  { step: 4, title: 'Selesai', desc: 'Bongkar muatan & validasi tiket' },
-] as const;
+import { TRIP_STEPS } from './TripTimeline';
 
 const DEMAK_ORIGINS = [
   'Kec. Demak Kota (Pasar Bintoro)',
@@ -207,60 +201,137 @@ export const DriverWorkspace: React.FC = () => {
       )}
 
       {/* INTERACTIVE STEPPER */}
-      <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#10B981]">
-              Status Operasional Lapangan
-            </span>
-            <h2 className="text-base font-extrabold text-[#1E293B]">
-              Alur Perjalanan Ritase (Klik untuk ubah status perjalanan)
+      <div className="bg-white rounded-3xl p-6 border border-stone-200/80 shadow-xs space-y-5 overflow-hidden relative">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#059669] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+              <Radio className={`w-3 h-3 ${currentStep > 0 && currentStep < 4 ? 'animate-pulse text-[#10B981]' : ''}`} />
+              <span>Status Operasional Lapangan</span>
+            </div>
+            <h2 className="text-lg font-extrabold text-[#1E293B]">
+              Alur Perjalanan Ritase
             </h2>
+            <p className="text-xs text-stone-500 flex flex-wrap items-center gap-1.5">
+              <span>Klik tahap di bawah untuk sinkronisasi live ke Admin &amp; Warga • Rute:</span>
+              <span className="inline-flex items-center gap-1 font-bold text-[#064E3B] bg-emerald-50/80 px-2 py-0.5 rounded-lg border border-emerald-200/70">
+                {originLocation}
+                <ArrowRight className="w-3 h-3 text-[#10B981]" />
+                {destination}
+              </span>
+            </p>
           </div>
-          <span className="text-xs font-bold bg-amber-100 text-amber-900 px-3 py-1 rounded-full self-start">
-            {currentStep === 0
-              ? 'Standby • Klik tahap 1-4 untuk mulai ritase live'
-              : `Tahap ${currentStep} dari 4: ${DRIVER_STEPS[currentStep - 1]?.title}`}
-          </span>
+
+          <div
+            className={`px-3.5 py-2 rounded-2xl text-xs font-extrabold flex items-center gap-2 self-start md:self-auto border ${
+              currentStep === 4
+                ? 'bg-emerald-50 text-[#064E3B] border-emerald-200'
+                : currentStep > 0
+                ? 'bg-amber-50 text-amber-900 border-amber-200'
+                : 'bg-stone-100 text-stone-600 border-stone-200'
+            }`}
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                currentStep === 4
+                  ? 'bg-[#10B981]'
+                  : currentStep > 0
+                  ? 'bg-[#D97706] animate-ping'
+                  : 'bg-stone-400'
+              }`}
+            />
+            <span>
+              {currentStep === 0
+                ? 'Standby • Pilih Tahap 1–4'
+                : `Tahap ${currentStep}/4: ${TRIP_STEPS[currentStep - 1]?.title}`}
+            </span>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-          {DRIVER_STEPS.map((item) => {
-            const isCompleted = currentStep > item.step;
-            const isCurrent = currentStep === item.step;
+        {/* PROGRESS TRACK */}
+        <div className="hidden sm:block relative px-10 pt-1">
+          <div className="h-2 bg-stone-100 rounded-full overflow-hidden border border-stone-200/70">
+            <div
+              className="h-full bg-gradient-to-r from-[#10B981] via-[#059669] to-[#D97706] transition-all duration-500 rounded-full"
+              style={{
+                width: `${currentStep <= 0 ? 0 : currentStep === 1 ? 14 : ((currentStep - 1) / 3) * 100}%`,
+              }}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {TRIP_STEPS.map((item) => {
+            const StepIcon = item.Icon;
+            const isCompleted = currentStep > item.step || (currentStep === 4 && item.step === 4);
+            const isCurrent = currentStep === item.step && currentStep < 4;
+            const isFinishedActive = currentStep === 4 && item.step === 4;
+            const isHighlighted = isCurrent || isFinishedActive;
+
             return (
               <button
                 key={item.step}
                 disabled={isDriverInactive}
                 onClick={() => handleSelectStep(item.step, item.title)}
-                className={`p-4 rounded-2xl border text-left transition-all ${
-                  isDriverInactive ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                className={`group relative p-4 rounded-2xl border text-left transition-all duration-200 ${
+                  isDriverInactive ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:-translate-y-0.5'
                 } ${
                   isCurrent
-                    ? 'bg-[#064E3B] text-white border-[#064E3B] shadow-md'
+                    ? 'bg-gradient-to-br from-[#064E3B] via-[#065F46] to-[#047857] text-white border-[#064E3B] shadow-lg shadow-emerald-950/15 ring-2 ring-[#10B981]/35'
+                    : isFinishedActive
+                    ? 'bg-gradient-to-br from-[#059669] to-[#10B981] text-white border-emerald-500 shadow-lg shadow-emerald-900/15'
                     : isCompleted
-                    ? 'bg-emerald-50 text-[#064E3B] border-emerald-300'
-                    : 'bg-[#FAFAF9] text-stone-500 border-stone-200 hover:border-stone-300'
+                    ? 'bg-emerald-50/90 text-[#064E3B] border-emerald-300 shadow-2xs'
+                    : 'bg-[#FAFAF9] text-stone-600 border-stone-200 hover:border-emerald-300 hover:bg-emerald-50/30'
                 }`}
               >
-                <div className="flex items-center justify-between mb-2">
-                  <span
-                    className={`w-6 h-6 rounded-full text-xs font-extrabold flex items-center justify-center ${
-                      isCurrent
-                        ? 'bg-[#D97706] text-white'
-                        : isCompleted
-                        ? 'bg-[#10B981] text-white'
-                        : 'bg-stone-200 text-stone-600'
-                    }`}
-                  >
-                    {isCompleted ? <Check className="w-3.5 h-3.5" /> : item.step}
-                  </span>
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`w-8 h-8 rounded-xl text-xs font-extrabold flex items-center justify-center transition-transform group-hover:scale-105 ${
+                        isCurrent
+                          ? 'bg-[#D97706] text-white shadow-sm'
+                          : isFinishedActive
+                          ? 'bg-white text-[#059669]'
+                          : isCompleted
+                          ? 'bg-[#10B981] text-white'
+                          : 'bg-white text-stone-600 border border-stone-200'
+                      }`}
+                    >
+                      {isCompleted ? <Check className="w-4 h-4 stroke-[2.75]" /> : <StepIcon className="w-4 h-4" />}
+                    </span>
+                    <span
+                      className={`text-[10px] font-extrabold uppercase tracking-wider ${
+                        isHighlighted ? 'text-emerald-200' : isCompleted ? 'text-[#059669]' : 'text-stone-400'
+                      }`}
+                    >
+                      Tahap {item.step}
+                    </span>
+                  </div>
+
                   {isCurrent && (
-                    <span className="text-[10px] font-bold uppercase text-emerald-300">Aktif</span>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase bg-white/15 text-amber-300 px-2 py-0.5 rounded-full">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse" />
+                      Aktif
+                    </span>
+                  )}
+                  {isFinishedActive && (
+                    <span className="text-[10px] font-extrabold uppercase bg-white/20 text-white px-2 py-0.5 rounded-full">
+                      Selesai
+                    </span>
+                  )}
+                  {!isHighlighted && isCompleted && (
+                    <span className="text-[10px] font-bold text-[#059669]">Selesai</span>
                   )}
                 </div>
-                <p className="text-xs font-extrabold">{item.title}</p>
-                <p className={`text-[11px] mt-0.5 ${isCurrent ? 'text-emerald-100' : 'text-stone-500'}`}>
+
+                <p className={`text-sm font-extrabold ${isHighlighted ? 'text-white' : 'text-[#1E293B]'}`}>
+                  {item.title}
+                </p>
+                <p
+                  className={`text-[11px] mt-1 leading-relaxed ${
+                    isHighlighted ? 'text-emerald-100/90' : isCompleted ? 'text-emerald-800/80' : 'text-stone-500'
+                  }`}
+                >
                   {item.desc}
                 </p>
               </button>
