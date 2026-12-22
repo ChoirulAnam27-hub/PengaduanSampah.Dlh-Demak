@@ -117,6 +117,14 @@ export interface ActiveTrip {
   updated_at: string;
 }
 
+export interface ServerNotification {
+  id: string;
+  title: string;
+  time: string;
+  level: 'info' | 'warning' | 'danger' | 'success';
+  targetMenu?: string;
+}
+
 export interface BootstrapPayload {
   users: User[];
   drivers: Driver[];
@@ -126,4 +134,5 @@ export interface BootstrapPayload {
   deposits: Deposit[];
   withdrawals?: Withdrawal[];
   active_trips?: ActiveTrip[];
+  notifications?: ServerNotification[];
 }

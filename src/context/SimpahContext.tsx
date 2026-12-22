@@ -6,6 +6,7 @@ import type {
   Driver,
   DriverStatus,
   Facility,
+  ServerNotification,
   Transportation,
   User,
   UserRole,
@@ -18,6 +19,8 @@ export interface NotificationItem {
   title: string;
   time: string;
   read: boolean;
+  level?: 'info' | 'warning' | 'danger' | 'success';
+  targetMenu?: string;
 }
 
 export interface ToastState {
@@ -26,6 +29,7 @@ export interface ToastState {
 }
 
 const TOKEN_STORAGE_KEY = 'simpah_jwt_token';
+const READ_NOTIFS_PREFIX = 'simpah_read_notifs_';
 
 interface SimpahContextValue {
   loading: boolean;
@@ -53,6 +57,7 @@ interface SimpahContextValue {
   showToast: (message: string, type?: 'success' | 'error') => void;
   notifications: NotificationItem[];
   markAllNotificationsRead: () => void;
+  markNotificationRead: (id: string) => void;
   refreshData: () => Promise<void>;
   updateActiveTrip: (payload: {
     driver_id?: number;
@@ -138,36 +143,59 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [activeTrips, setActiveTrips] = useState<ActiveTrip[]>([]);
 
   const [toast, setToast] = useState<ToastState | null>(null);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([
-    {
-      id: 'n1',
-      title: 'TPA Candisari Mranggen mencapai 75% kapasitas sel aktif.',
-      time: 'Baru saja',
-      read: false,
-    },
-    {
-      id: 'n2',
-      title: 'Tiket ritase RIT-2026-005 (Pasar Karanganyar) menunggu validasi.',
-      time: '25 menit lalu',
-      read: false,
-    },
-  ]);
+  const [serverNotifications, setServerNotifications] = useState<ServerNotification[]>([]);
+  const [readNotifIds, setReadNotifIds] = useState<string[]>([]);
+
+  const loadReadIdsForUser = useCallback((userId: number | null): string[] => {
+    if (!userId) return [];
+    try {
+      const raw = localStorage.getItem(`${READ_NOTIFS_PREFIX}${userId}`);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const persistReadIds = useCallback((userId: number | null, ids: string[]) => {
+    if (!userId) return;
+    try {
+      localStorage.setItem(`${READ_NOTIFS_PREFIX}${userId}`, JSON.stringify(ids.slice(-100)));
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, []);
+
+  const notifications: NotificationItem[] = React.useMemo(() => {
+    const readSet = new Set(readNotifIds);
+    return serverNotifications.map((n) => ({
+      ...n,
+      read: readSet.has(n.id),
+    }));
+  }, [serverNotifications, readNotifIds]);
 
   const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3500);
   }, []);
 
-  const pushNotification = useCallback((title: string) => {
-    setNotifications((prev) => [
-      { id: String(Date.now()), title, time: 'Baru saja', read: false },
-      ...prev.slice(0, 9),
-    ]);
-  }, []);
-
   const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-  }, []);
+    if (!currentUser) return;
+    const allIds = serverNotifications.map((n) => n.id);
+    const merged = Array.from(new Set([...readNotifIds, ...allIds]));
+    setReadNotifIds(merged);
+    persistReadIds(currentUser.id, merged);
+  }, [currentUser, serverNotifications, readNotifIds, persistReadIds]);
+
+  const markNotificationRead = useCallback(
+    (id: string) => {
+      if (!currentUser || readNotifIds.includes(id)) return;
+      const merged = [...readNotifIds, id];
+      setReadNotifIds(merged);
+      persistReadIds(currentUser.id, merged);
+    },
+    [currentUser, readNotifIds, persistReadIds]
+  );
 
   const authFetch = useCallback(
     async (input: string, init: RequestInit = {}) => {
@@ -213,6 +241,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!meRes.ok) throw new Error(`HTTP ${meRes.status}`);
       const meData = await meRes.json();
       setCurrentUser(meData.user);
+      setReadNotifIds(loadReadIdsForUser(meData.user.id));
       setDefaultMenuForRole(meData.user.role);
 
       const res = await fetch('/api/bootstrap', {
@@ -228,28 +257,47 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setDeposits(data.deposits);
       setWithdrawals(data.withdrawals || []);
       setActiveTrips(data.active_trips || []);
+      setServerNotifications(data.notifications || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal terhubung ke server database SIMPAH.');
     } finally {
       setLoading(false);
     }
-  }, [token, setDefaultMenuForRole]);
+  }, [token, setDefaultMenuForRole, loadReadIdsForUser]);
+
+  const syncLiveNotifications = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await fetch('/api/notifications', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const rows: ServerNotification[] = await res.json();
+        setServerNotifications(rows);
+      }
+    } catch {
+      // Ignore transient network errors
+    }
+  }, [token]);
 
   useEffect(() => {
     refreshData();
   }, [refreshData]);
 
-  // Poll temporary live active trips every 5s so Admin & Citizen see real-time updates
+  // Poll live active trips and role-based notifications every 5s across users
   useEffect(() => {
     if (!token || !currentUser) return;
     const timer = window.setInterval(async () => {
       try {
-        const res = await fetch('/api/active-trips', {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.ok) {
-          const rows: ActiveTrip[] = await res.json();
-          setActiveTrips(rows);
+        const [tripsRes, notifRes] = await Promise.all([
+          fetch('/api/active-trips', { headers: { Authorization: `Bearer ${token}` } }),
+          fetch('/api/notifications', { headers: { Authorization: `Bearer ${token}` } }),
+        ]);
+        if (tripsRes.ok) {
+          setActiveTrips(await tripsRes.json());
+        }
+        if (notifRes.ok) {
+          setServerNotifications(await notifRes.json());
         }
       } catch {
         // Ignore transient network errors during background poll
@@ -341,30 +389,12 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setDrivers([]);
     setTransportations([]);
     setDeposits([]);
+    setWithdrawals([]);
     setActiveTrips([]);
+    setServerNotifications([]);
+    setReadNotifIds([]);
     showToast('Anda telah keluar dari aplikasi.');
   }, [showToast]);
-
-  const notifyIfFacilityOverloaded = useCallback(
-    (facilityList: Facility[], targetNameOrId: string | number) => {
-      const target = facilityList.find((f) =>
-        typeof targetNameOrId === 'number' ? f.id === targetNameOrId : f.name === targetNameOrId
-      );
-      if (!target || target.capacity_ton <= 0) return;
-      const pct = Math.round((target.current_load_ton / target.capacity_ton) * 100);
-      if (target.current_load_ton > target.capacity_ton) {
-        const excess = Number((target.current_load_ton - target.capacity_ton).toFixed(2));
-        pushNotification(
-          `OVERLOAD: ${target.name} melebihi kapasitas (+${excess} Ton / ${pct}%). Segera alihkan atau perluas sel!`
-        );
-      } else if (pct >= 90) {
-        pushNotification(
-          `KRITIS: Kapasitas ${target.name} mencapai ${pct}% (${target.current_load_ton}/${target.capacity_ton} Ton).`
-        );
-      }
-    },
-    [pushNotification]
-  );
 
   const createTransportation = useCallback(
     async (payload: {
@@ -395,18 +425,17 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (facRes.ok) {
           const updatedFacilities: Facility[] = await facRes.json();
           setFacilities(updatedFacilities);
-          notifyIfFacilityOverloaded(updatedFacilities, created.destination);
         }
         if (tripsRes.ok) setActiveTrips(await tripsRes.json());
+        await syncLiveNotifications();
         showToast(`Ritase ${created.ticket_code} (${created.weight_kg.toLocaleString('id-ID')} kg) tersimpan!`);
-        pushNotification(`Ritase baru ${created.ticket_code} dari ${created.origin_location}`);
         return true;
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Gagal menyimpan ritase.', 'error');
         return false;
       }
     },
-    [authFetch, showToast, pushNotification, notifyIfFacilityOverloaded]
+    [authFetch, showToast, syncLiveNotifications]
   );
 
   const updateTransportation = useCallback(
@@ -435,8 +464,8 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (facRes.ok) {
           const updatedFacilities: Facility[] = await facRes.json();
           setFacilities(updatedFacilities);
-          notifyIfFacilityOverloaded(updatedFacilities, updated.destination);
         }
+        await syncLiveNotifications();
         showToast(`Data ritase ${updated.ticket_code} diperbarui.`);
         return true;
       } catch (err) {
@@ -444,7 +473,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return false;
       }
     },
-    [authFetch, showToast, notifyIfFacilityOverloaded]
+    [authFetch, showToast, syncLiveNotifications]
   );
 
   const deleteTransportation = useCallback(
@@ -455,6 +484,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setTransportations((prev) => prev.filter((t) => t.id !== id));
         const facRes = await authFetch('/api/facilities');
         if (facRes.ok) setFacilities(await facRes.json());
+        await syncLiveNotifications();
         showToast('Data ritase berhasil dihapus.');
         return true;
       } catch (err) {
@@ -462,7 +492,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return false;
       }
     },
-    [authFetch, showToast]
+    [authFetch, showToast, syncLiveNotifications]
   );
 
   const createDriver = useCallback(
@@ -563,15 +593,15 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         const created: Facility = await res.json();
         setFacilities((prev) => [...prev, created]);
+        await syncLiveNotifications();
         showToast(`Lokasi ${created.name} berhasil ditambahkan ke peta!`);
-        pushNotification(`Titik fasilitas baru ditambahkan: ${created.name}`);
         return true;
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Gagal menambah lokasi.', 'error');
         return false;
       }
     },
-    [authFetch, showToast, pushNotification]
+    [authFetch, showToast, syncLiveNotifications]
   );
 
   const updateFacility = useCallback(
@@ -607,15 +637,15 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (!res.ok) throw new Error('Gagal memperbarui kapasitas fasilitas.');
         const updated: Facility = await res.json();
         setFacilities((prev) => prev.map((f) => (f.id === id ? updated : f)));
+        await syncLiveNotifications();
         showToast(`Volume ${updated.name} diperbarui (${updated.current_load_ton} Ton).`);
-        pushNotification(`Pembaruan volume di ${updated.name}: ${updated.current_load_ton} Ton.`);
         return true;
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Gagal memperbarui fasilitas.', 'error');
         return false;
       }
     },
-    [authFetch, showToast, pushNotification]
+    [authFetch, showToast, syncLiveNotifications]
   );
 
   const deleteFacility = useCallback(
@@ -655,15 +685,15 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         const created: Deposit = await res.json();
         setDeposits((prev) => [created, ...prev]);
+        await syncLiveNotifications();
         showToast(`Setoran ${created.deposit_code} (${created.weight_kg} kg) tercatat!`);
-        pushNotification(`Setoran warga baru: ${created.citizen_name} (${created.weight_kg} kg)`);
         return true;
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Gagal mencatat setoran.', 'error');
         return false;
       }
     },
-    [authFetch, showToast, pushNotification]
+    [authFetch, showToast, syncLiveNotifications]
   );
 
   const updateDepositStatus = useCallback(
@@ -680,8 +710,8 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (facRes.ok) {
           const updatedFacilities: Facility[] = await facRes.json();
           setFacilities(updatedFacilities);
-          notifyIfFacilityOverloaded(updatedFacilities, updated.facility_id);
         }
+        await syncLiveNotifications();
         showToast(`Setoran ${updated.deposit_code} diubah menjadi ${updated.status}.`);
         return true;
       } catch (err) {
@@ -689,7 +719,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return false;
       }
     },
-    [authFetch, showToast, notifyIfFacilityOverloaded]
+    [authFetch, showToast, syncLiveNotifications]
   );
 
   const deleteDeposit = useCallback(
@@ -700,6 +730,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setDeposits((prev) => prev.filter((d) => d.id !== id));
         const facRes = await authFetch('/api/facilities');
         if (facRes.ok) setFacilities(await facRes.json());
+        await syncLiveNotifications();
         showToast('Data setoran warga berhasil dihapus.');
         return true;
       } catch (err) {
@@ -707,7 +738,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return false;
       }
     },
-    [authFetch, showToast]
+    [authFetch, showToast, syncLiveNotifications]
   );
 
   const updateActiveTrip = useCallback(
@@ -738,13 +769,14 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               : [updatedTrip, ...prev];
           });
         }
+        await syncLiveNotifications();
         return true;
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Gagal memperbarui status perjalanan.', 'error');
         return false;
       }
     },
-    [authFetch, showToast]
+    [authFetch, showToast, syncLiveNotifications]
   );
 
   const updateWasteTypePrice = useCallback(
@@ -789,6 +821,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         const created: Withdrawal = await res.json();
         setWithdrawals((prev) => [created, ...prev]);
+        await syncLiveNotifications();
         showToast(`Pengajuan penarikan ${created.withdrawal_code} sebesar Rp ${created.amount_idr.toLocaleString('id-ID')} terkirim.`);
         return true;
       } catch (err) {
@@ -796,7 +829,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return false;
       }
     },
-    [authFetch, showToast]
+    [authFetch, showToast, syncLiveNotifications]
   );
 
   const updateWithdrawalStatus = useCallback(
@@ -812,6 +845,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         const updated: Withdrawal = await res.json();
         setWithdrawals((prev) => prev.map((w) => (w.id === id ? updated : w)));
+        await syncLiveNotifications();
         showToast(`Penarikan ${updated.withdrawal_code} diubah menjadi ${updated.status}.`);
         return true;
       } catch (err) {
@@ -819,7 +853,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return false;
       }
     },
-    [authFetch, showToast]
+    [authFetch, showToast, syncLiveNotifications]
   );
 
   const currentRole: UserRole = currentUser?.role || 'CITIZEN';
@@ -848,6 +882,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         showToast,
         notifications,
         markAllNotificationsRead,
+        markNotificationRead,
         refreshData,
         updateActiveTrip,
         createTransportation,

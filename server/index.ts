@@ -439,6 +439,226 @@ async function listActiveTripsForUser(user: AuthUserPayload) {
   return [];
 }
 
+interface DynamicNotification {
+  id: string;
+  title: string;
+  time: string;
+  level: 'info' | 'warning' | 'danger' | 'success';
+  targetMenu?: string;
+}
+
+async function listNotificationsForUser(user: AuthUserPayload): Promise<DynamicNotification[]> {
+  const items: DynamicNotification[] = [];
+
+  if (user.role === 'ADMIN') {
+    const [facRows] = await pool.execute<RowDataPacket[]>('SELECT * FROM facilities ORDER BY id ASC');
+    for (const f of facRows) {
+      const cap = Number(f.capacity_ton) || 1;
+      const load = Number(f.current_load_ton) || 0;
+      const pct = Math.round((load / cap) * 100);
+      if (load > cap) {
+        const excess = Number((load - cap).toFixed(2));
+        items.push({
+          id: `fac-overload-${f.id}-${load}`,
+          title: `OVERLOAD: ${f.name} melebihi kapasitas (+${excess} Ton / ${pct}%).`,
+          time: 'Kapasitas Fasilitas',
+          level: 'danger',
+          targetMenu: 'facilities',
+        });
+      } else if (pct >= 90) {
+        items.push({
+          id: `fac-kritis-${f.id}-${load}`,
+          title: `KRITIS: ${f.name} mencapai ${pct}% (${load}/${cap} Ton).`,
+          time: 'Kapasitas Fasilitas',
+          level: 'danger',
+          targetMenu: 'facilities',
+        });
+      } else if (pct >= 75) {
+        items.push({
+          id: `fac-waspada-${f.id}-${load}`,
+          title: `Waspada: ${f.name} mencapai ${pct}% (${load}/${cap} Ton).`,
+          time: 'Kapasitas Fasilitas',
+          level: 'warning',
+          targetMenu: 'facilities',
+        });
+      }
+    }
+
+    const [wdRows] = await pool.execute<RowDataPacket[]>(
+      `SELECT id, withdrawal_code, citizen_name, amount_idr
+       FROM withdrawals
+       WHERE status = 'Menunggu'
+       ORDER BY id DESC
+       LIMIT 5`
+    );
+    for (const w of wdRows) {
+      items.push({
+        id: `wd-wait-${w.id}`,
+        title: `Penarikan ${w.withdrawal_code} oleh ${w.citizen_name} (Rp ${Number(w.amount_idr).toLocaleString('id-ID')}) menunggu persetujuan.`,
+        time: 'Penarikan Saldo',
+        level: 'warning',
+        targetMenu: 'citizen-deposits',
+      });
+    }
+
+    const [depRows] = await pool.execute<RowDataPacket[]>(
+      `SELECT id, deposit_code, citizen_name, weight_kg, deposit_date
+       FROM deposits
+       WHERE status = 'Tercatat'
+       ORDER BY id DESC
+       LIMIT 5`
+    );
+    for (const d of depRows) {
+      items.push({
+        id: `dep-wait-${d.id}`,
+        title: `Setoran baru ${d.deposit_code} dari ${d.citizen_name} (${d.weight_kg} kg) menunggu verifikasi.`,
+        time: String(d.deposit_date),
+        level: 'info',
+        targetMenu: 'citizen-deposits',
+      });
+    }
+
+    const [txRows] = await pool.execute<RowDataPacket[]>(
+      `SELECT id, ticket_code, origin_location, transport_date, transport_time
+       FROM transportations
+       WHERE status = 'Menunggu Validasi'
+       ORDER BY id DESC
+       LIMIT 5`
+    );
+    for (const t of txRows) {
+      items.push({
+        id: `tx-wait-${t.id}`,
+        title: `Tiket ritase ${t.ticket_code} (${t.origin_location}) menunggu validasi.`,
+        time: `${t.transport_date} • ${t.transport_time}`,
+        level: 'warning',
+        targetMenu: 'transports',
+      });
+    }
+
+    const liveTrips = await listActiveTripsForUser(user);
+    for (const a of liveTrips.slice(0, 5)) {
+      if (Number(a.current_step) < 4) {
+        items.push({
+          id: `trip-live-${a.driver_id}-${a.current_step}`,
+          title: `Armada Live: ${a.driver_name} (${a.vehicle_number}) — Tahap ${a.current_step}/4 (${a.status_label}).`,
+          time: 'Operasional Live',
+          level: 'info',
+          targetMenu: 'dashboard',
+        });
+      }
+    }
+    return items.slice(0, 15);
+  }
+
+  if (user.role === 'DRIVER' && user.driver_id) {
+    const [drvRows] = await pool.execute<RowDataPacket[]>(
+      'SELECT id, vehicle_number, status FROM drivers WHERE id = ? LIMIT 1',
+      [user.driver_id]
+    );
+    if (drvRows.length > 0 && drvRows[0].status === 'NONAKTIF') {
+      items.push({
+        id: `drv-off-${drvRows[0].id}`,
+        title: `Armada Anda (${drvRows[0].vehicle_number}) berstatus NONAKTIF oleh Admin DLH.`,
+        time: 'Status Armada',
+        level: 'danger',
+        targetMenu: 'driver-ops',
+      });
+    }
+
+    const liveTrips = await listActiveTripsForUser(user);
+    for (const a of liveTrips) {
+      if (Number(a.current_step) < 4) {
+        items.push({
+          id: `drv-trip-${a.driver_id}-${a.current_step}`,
+          title: `Perjalanan aktif tahap ${a.current_step}/4: ${a.status_label} (${a.origin_location} → ${a.destination}).`,
+          time: 'Sedang Berlangsung',
+          level: 'info',
+          targetMenu: 'driver-ops',
+        });
+      } else {
+        items.push({
+          id: `drv-trip-done-${a.driver_id}`,
+          title: 'Ritase tahap 4 (Selesai) tercatat. Status akan ter-reset otomatis pukul 07:00 WIB.',
+          time: 'Selesai',
+          level: 'success',
+          targetMenu: 'driver-ops',
+        });
+      }
+    }
+
+    const [txRows] = await pool.execute<RowDataPacket[]>(
+      `SELECT id, ticket_code, weight_kg, destination, transport_date, transport_time, status
+       FROM transportations
+       WHERE driver_id = ?
+       ORDER BY id DESC
+       LIMIT 3`,
+      [user.driver_id]
+    );
+    for (const t of txRows) {
+      items.push({
+        id: `drv-tx-${t.id}-${t.status}`,
+        title: `Tiket ${t.ticket_code} (${Number(t.weight_kg).toLocaleString('id-ID')} kg ke ${t.destination}) — ${t.status}.`,
+        time: `${t.transport_date} • ${t.transport_time}`,
+        level: t.status === 'Menunggu Validasi' ? 'warning' : 'success',
+        targetMenu: 'driver-history',
+      });
+    }
+    return items.slice(0, 12);
+  }
+
+  if (user.role === 'CITIZEN') {
+    const [wdRows] = await pool.execute<RowDataPacket[]>(
+      `SELECT id, withdrawal_code, amount_idr, status
+       FROM withdrawals
+       WHERE user_id = ?
+       ORDER BY id DESC
+       LIMIT 5`,
+      [user.id]
+    );
+    for (const w of wdRows) {
+      items.push({
+        id: `cit-wd-${w.id}-${w.status}`,
+        title: `Penarikan ${w.withdrawal_code} (Rp ${Number(w.amount_idr).toLocaleString('id-ID')}) berstatus: ${w.status}.`,
+        time: 'Penarikan Saldo',
+        level: w.status === 'Disetujui' ? 'success' : w.status === 'Ditolak' ? 'danger' : 'warning',
+        targetMenu: 'public-withdraw',
+      });
+    }
+
+    const [depRows] = await pool.execute<RowDataPacket[]>(
+      `SELECT id, deposit_code, waste_category, weight_kg, deposit_date, status
+       FROM deposits
+       WHERE user_id = ? OR (user_id IS NULL AND citizen_name = ?)
+       ORDER BY id DESC
+       LIMIT 5`,
+      [user.id, user.name]
+    );
+    for (const d of depRows) {
+      items.push({
+        id: `cit-dep-${d.id}-${d.status}`,
+        title: `Setoran ${d.deposit_code} (${d.waste_category}, ${d.weight_kg} kg) — ${d.status}.`,
+        time: String(d.deposit_date),
+        level: d.status === 'Ditolak' ? 'danger' : d.status === 'Tercatat' ? 'info' : 'success',
+        targetMenu: 'public-deposit',
+      });
+    }
+
+    const liveTrips = await listActiveTripsForUser(user);
+    for (const a of liveTrips.slice(0, 3)) {
+      items.push({
+        id: `cit-trip-${a.driver_id}-${a.current_step}`,
+        title: `Armada ${a.vehicle_number} (${a.origin_location} → ${a.destination}): ${a.status_label}.`,
+        time: 'Armada Live',
+        level: a.current_step === 4 ? 'success' : 'info',
+        targetMenu: 'public-map',
+      });
+    }
+    return items.slice(0, 12);
+  }
+
+  return items;
+}
+
 // --- HEALTH ---
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'SIMPAH DLH Demak API (Laragon MySQL + Hardened Auth)' });
@@ -636,6 +856,7 @@ app.get(
     const deposits = await listDepositsForUser(user);
     const withdrawals = await listWithdrawalsForUser(user);
     const active_trips = await listActiveTripsForUser(user);
+    const notifications = await listNotificationsForUser(user);
 
     res.json({
       users,
@@ -646,6 +867,7 @@ app.get(
       deposits,
       withdrawals,
       active_trips,
+      notifications,
     });
   })
 );
@@ -1526,6 +1748,15 @@ app.patch(
       [id]
     );
     res.json(rows[0]);
+  })
+);
+
+// --- LIVE ROLE-BASED NOTIFICATIONS ---
+app.get(
+  '/api/notifications',
+  requireAuth,
+  wrapAsync(async (req, res) => {
+    res.json(await listNotificationsForUser(req.user!));
   })
 );
 

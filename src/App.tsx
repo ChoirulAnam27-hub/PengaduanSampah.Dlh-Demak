@@ -51,6 +51,7 @@ const SimpahShell: React.FC = () => {
     toast,
     notifications,
     markAllNotificationsRead,
+    markNotificationRead,
   } = useSimpah();
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -296,19 +297,37 @@ const SimpahShell: React.FC = () => {
                       </button>
                     </div>
                     <div className="space-y-2 max-h-60 overflow-y-auto">
-                      {notifications.map((n) => (
-                        <div
-                          key={n.id}
-                          className={`p-2.5 rounded-xl text-xs border ${
-                            n.read
-                              ? 'bg-[#FAFAF9] border-stone-100 text-stone-500'
-                              : 'bg-emerald-50/70 border-emerald-200 text-[#1E293B] font-semibold'
-                          }`}
-                        >
-                          <p>{n.title}</p>
-                          <span className="text-[10px] text-stone-400 block mt-1">{n.time}</span>
-                        </div>
-                      ))}
+                      {notifications.length === 0 ? (
+                        <p className="text-xs text-stone-400 py-6 text-center">
+                          Belum ada notifikasi baru.
+                        </p>
+                      ) : (
+                        notifications.map((n) => (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={() => {
+                              markNotificationRead(n.id);
+                              if (n.targetMenu) {
+                                setActiveMenu(n.targetMenu);
+                                setNotifOpen(false);
+                              }
+                            }}
+                            className={`w-full text-left p-2.5 rounded-xl text-xs border transition-colors cursor-pointer ${
+                              n.read
+                                ? 'bg-[#FAFAF9] border-stone-100 text-stone-500'
+                                : n.level === 'danger'
+                                ? 'bg-red-50/80 border-red-200 text-red-950 font-semibold'
+                                : n.level === 'warning'
+                                ? 'bg-amber-50/80 border-amber-200 text-amber-950 font-semibold'
+                                : 'bg-emerald-50/70 border-emerald-200 text-[#1E293B] font-semibold'
+                            }`}
+                          >
+                            <p>{n.title}</p>
+                            <span className="text-[10px] text-stone-400 block mt-1">{n.time}</span>
+                          </button>
+                        ))
+                      )}
                     </div>
                   </div>
                 )}
