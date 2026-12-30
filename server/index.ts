@@ -46,7 +46,7 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '3mb' }));
 
 // Rate limiters
 const authLimiter = rateLimit({
@@ -115,7 +115,45 @@ const transportSchema = z.object({
   transport_time: z.string().trim().max(30).optional(),
   status: z.enum(['Menuju Lokasi', 'Memuat Sampah', 'Menuju TPA', 'Selesai', 'Terverifikasi', 'Menunggu Validasi']).optional(),
   notes: z.string().trim().max(500).optional(),
+  proof_image: z
+    .string()
+    .max(2_500_000, 'Ukuran foto terlalu besar (maks ~1.5MB).')
+    .refine(
+      (val) => !val || val.startsWith('data:image/'),
+      'Format bukti harus berupa gambar.'
+    )
+    .optional()
+    .nullable(),
 });
+
+const changePasswordSchema = z.object({
+  current_password: z.string().min(1, 'Password lama wajib diisi.').max(128),
+  new_password: z.string().min(6, 'Password baru minimal 6 karakter.').max(128),
+});
+
+async function logAudit(
+  actor: AuthUserPayload | undefined,
+  action: string,
+  target: string,
+  detail: string
+): Promise<void> {
+  try {
+    await pool.execute(
+      `INSERT INTO audit_logs (actor_id, actor_name, actor_role, action, target, detail)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        actor?.id ?? null,
+        actor?.name || 'System',
+        actor?.role || 'SYSTEM',
+        action,
+        target,
+        detail,
+      ]
+    );
+  } catch (err) {
+    console.error('[AUDIT LOG ERROR]', err);
+  }
+}
 
 const facilitySchema = z.object({
   name: z.string().trim().min(2).max(150),
@@ -836,6 +874,55 @@ app.get(
   })
 );
 
+app.post(
+  '/api/auth/change-password',
+  requireAuth,
+  wrapAsync(async (req, res) => {
+    const parsed = changePasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data password tidak valid.' });
+      return;
+    }
+
+    const [rows] = await pool.execute<RowDataPacket[]>(
+      'SELECT id, password_hash, auth_provider FROM users WHERE id = ? LIMIT 1',
+      [req.user!.id]
+    );
+    if (rows.length === 0) {
+      res.status(404).json({ error: 'Akun tidak ditemukan.' });
+      return;
+    }
+
+    if (rows[0].auth_provider === 'GOOGLE' || !rows[0].password_hash) {
+      res.status(400).json({ error: 'Akun Google tidak memiliki password lokal untuk diubah.' });
+      return;
+    }
+
+    const match = await bcrypt.compare(parsed.data.current_password, String(rows[0].password_hash));
+    if (!match) {
+      res.status(401).json({ error: 'Password saat ini salah.' });
+      return;
+    }
+
+    const newHash = await bcrypt.hash(parsed.data.new_password, 10);
+    await pool.execute('UPDATE users SET password_hash = ? WHERE id = ?', [newHash, req.user!.id]);
+    await logAudit(req.user, 'UBAH_PASSWORD', req.user!.email, 'Pengguna memperbarui password akun.');
+    res.json({ ok: true });
+  })
+);
+
+app.get(
+  '/api/audit-logs',
+  requireAuth,
+  requireRole('ADMIN'),
+  wrapAsync(async (_req, res) => {
+    const [rows] = await pool.execute<RowDataPacket[]>(
+      'SELECT * FROM audit_logs ORDER BY created_at DESC, id DESC LIMIT 100'
+    );
+    res.json(rows);
+  })
+);
+
 // --- BOOTSTRAP (FILTERED BY ROLE FOR DATA PRIVACY) ---
 app.get(
   '/api/bootstrap',
@@ -1034,6 +1121,143 @@ const wastePriceSchema = z.object({
     .max(10_000_000, 'Harga per kg terlalu besar.'),
 });
 
+const wasteTypeSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .min(2, 'Kode minimal 2 karakter.')
+    .max(20, 'Kode maksimal 20 karakter.')
+    .regex(/^[A-Z0-9_-]+$/, 'Kode hanya boleh berisi huruf, angka, _ atau -.'),
+  name: z.string().trim().min(2, 'Nama jenis sampah minimal 2 karakter.').max(100),
+  label: z.string().trim().min(2, 'Keterangan minimal 2 karakter.').max(150),
+  color_hex: z
+    .string()
+    .trim()
+    .regex(/^#[0-9A-Fa-f]{6}$/, 'Format warna harus HEX (contoh: #10B981).')
+    .default('#10B981'),
+  price_per_kg: z.coerce
+    .number()
+    .int('Harga per kg harus berupa bilangan bulat.')
+    .min(0, 'Harga per kg tidak boleh negatif.')
+    .max(10_000_000, 'Harga per kg terlalu besar.'),
+});
+
+app.post(
+  '/api/waste-types',
+  requireAuth,
+  requireRole('ADMIN'),
+  wrapAsync(async (req, res) => {
+    const parsed = wasteTypeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data jenis sampah tidak valid.' });
+      return;
+    }
+
+    const { code, name, label, color_hex, price_per_kg } = parsed.data;
+    const [existing] = await pool.execute<RowDataPacket[]>(
+      'SELECT id FROM waste_types WHERE code = ? LIMIT 1',
+      [code]
+    );
+    if (existing.length > 0) {
+      res.status(409).json({ error: `Kode kategori "${code}" sudah digunakan.` });
+      return;
+    }
+
+    const [result] = await pool.execute<ResultSetHeader>(
+      'INSERT INTO waste_types (code, name, label, color_hex, price_per_kg) VALUES (?, ?, ?, ?, ?)',
+      [code, name, label, color_hex, price_per_kg]
+    );
+
+    const [rows] = await pool.execute<RowDataPacket[]>('SELECT * FROM waste_types WHERE id = ?', [
+      result.insertId,
+    ]);
+    await logAudit(req.user, 'TAMBAH_JENIS_SAMPAH', `${name} (${code})`, `Harga Rp ${price_per_kg.toLocaleString('id-ID')}/kg`);
+    void broadcastSync(['waste_types']);
+    res.status(201).json(rows[0]);
+  })
+);
+
+app.put(
+  '/api/waste-types/:id',
+  requireAuth,
+  requireRole('ADMIN'),
+  wrapAsync(async (req, res) => {
+    const id = parsePositiveId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'ID jenis sampah tidak valid.' });
+      return;
+    }
+
+    const parsed = wasteTypeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data jenis sampah tidak valid.' });
+      return;
+    }
+
+    const [existing] = await pool.execute<RowDataPacket[]>('SELECT id FROM waste_types WHERE id = ?', [id]);
+    if (existing.length === 0) {
+      res.status(404).json({ error: 'Jenis sampah tidak ditemukan.' });
+      return;
+    }
+
+    const { code, name, label, color_hex, price_per_kg } = parsed.data;
+    const [dup] = await pool.execute<RowDataPacket[]>(
+      'SELECT id FROM waste_types WHERE code = ? AND id <> ? LIMIT 1',
+      [code, id]
+    );
+    if (dup.length > 0) {
+      res.status(409).json({ error: `Kode kategori "${code}" sudah digunakan kategori lain.` });
+      return;
+    }
+
+    await pool.execute(
+      'UPDATE waste_types SET code = ?, name = ?, label = ?, color_hex = ?, price_per_kg = ? WHERE id = ?',
+      [code, name, label, color_hex, price_per_kg, id]
+    );
+
+    const [rows] = await pool.execute<RowDataPacket[]>('SELECT * FROM waste_types WHERE id = ?', [id]);
+    await logAudit(req.user, 'EDIT_JENIS_SAMPAH', `${name} (${code})`, `Harga Rp ${price_per_kg.toLocaleString('id-ID')}/kg`);
+    void broadcastSync(['waste_types']);
+    res.json(rows[0]);
+  })
+);
+
+app.delete(
+  '/api/waste-types/:id',
+  requireAuth,
+  requireRole('ADMIN'),
+  wrapAsync(async (req, res) => {
+    const id = parsePositiveId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'ID jenis sampah tidak valid.' });
+      return;
+    }
+
+    const [existing] = await pool.execute<RowDataPacket[]>('SELECT id FROM waste_types WHERE id = ?', [id]);
+    if (existing.length === 0) {
+      res.status(404).json({ error: 'Jenis sampah tidak ditemukan.' });
+      return;
+    }
+
+    const [usedRows] = await pool.execute<RowDataPacket[]>(
+      'SELECT COUNT(*) as count FROM transportations WHERE waste_type_id = ?',
+      [id]
+    );
+    if (Number(usedRows[0]?.count || 0) > 0) {
+      res.status(409).json({
+        error: 'Jenis sampah tidak dapat dihapus karena masih digunakan pada data pengangkutan.',
+      });
+      return;
+    }
+
+    await pool.execute('DELETE FROM waste_types WHERE id = ?', [id]);
+    await logAudit(req.user, 'HAPUS_JENIS_SAMPAH', `Jenis #${id}`, 'Kategori sampah dihapus oleh Admin.');
+    void broadcastSync(['waste_types']);
+    res.json({ deleted: true, id });
+  })
+);
+
 app.patch(
   '/api/waste-types/:id/price',
   requireAuth,
@@ -1062,6 +1286,12 @@ app.patch(
       id,
     ]);
     const [rows] = await pool.execute<RowDataPacket[]>('SELECT * FROM waste_types WHERE id = ?', [id]);
+    await logAudit(
+      req.user,
+      'UBAH_HARGA_SAMPAH',
+      String(rows[0]?.name || `#${id}`),
+      `Tarif diubah ke Rp ${parsed.data.price_per_kg.toLocaleString('id-ID')}/kg`
+    );
     void broadcastSync(['waste_types']);
     res.json(rows[0]);
   })
@@ -1157,8 +1387,8 @@ app.post(
 
     const [result] = await pool.execute<ResultSetHeader>(
       `INSERT INTO transportations
-        (ticket_code, driver_id, waste_type_id, weight_kg, origin_location, destination, transport_date, transport_time, status, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (ticket_code, driver_id, waste_type_id, weight_kg, origin_location, destination, transport_date, transport_time, status, notes, proof_image)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         ticket_code,
         effectiveDriverId,
@@ -1170,6 +1400,7 @@ app.post(
         timeStr,
         status || 'Terverifikasi',
         notes || '',
+        parsed.data.proof_image || null,
       ]
     );
 
@@ -1585,6 +1816,7 @@ app.patch(
     const nextStatus = allowed.includes(req.body?.status) ? req.body.status : 'Tercatat';
 
     await pool.execute('UPDATE deposits SET status = ? WHERE id = ?', [nextStatus, id]);
+    await logAudit(req.user, 'VERIFIKASI_SETORAN', `Setoran #${id}`, `Status diubah menjadi ${nextStatus}`);
 
     const wasVerified = isVerifiedDepositStatus(existing[0].status);
     const isNowVerified = isVerifiedDepositStatus(nextStatus);
@@ -1737,6 +1969,7 @@ app.patch(
     }
 
     await pool.execute('UPDATE withdrawals SET status = ? WHERE id = ?', [status, id]);
+    await logAudit(req.user, 'PROSES_PENARIKAN', `Penarikan #${id}`, `Status diubah menjadi ${status}`);
     const [rows] = await pool.execute<RowDataPacket[]>(
       `SELECT w.*, f.name as facility_name
        FROM withdrawals w

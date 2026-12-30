@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Navigation, Scale, Clock, AlertTriangle, ArrowRight, Radio } from 'lucide-react';
+import { Check, Navigation, Scale, Clock, AlertTriangle, ArrowRight, Radio, Camera, X } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import { GarbageTruckIllustration } from './EcoIllustrations';
 import { TRIP_STEPS } from './TripTimeline';
@@ -54,6 +54,25 @@ export const DriverWorkspace: React.FC = () => {
   const [destination, setDestination] = useState<string>('TPA Candisari Mranggen');
   const [weightKg, setWeightKg] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
+  const [proofImage, setProofImage] = useState<string | null>(null);
+
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('File harus berupa gambar (JPG/PNG).', 'error');
+      return;
+    }
+    if (file.size > 1.5 * 1024 * 1024) {
+      showToast('Ukuran foto maksimal 1.5 MB.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') setProofImage(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
 
   const selectedFacility = useMemo(
     () => facilities.find((f) => f.name === destination),
@@ -115,11 +134,13 @@ export const DriverWorkspace: React.FC = () => {
       transport_date: getTodayDateInput(),
       status: 'Selesai',
       notes: notes || 'Input cepat operasional driver lapangan',
+      proof_image: proofImage,
     });
 
     if (ok) {
       setWeightKg('');
       setNotes('');
+      setProofImage(null);
     }
   };
 
@@ -524,6 +545,42 @@ export const DriverWorkspace: React.FC = () => {
                 placeholder="Kondisi muatan atau kendala rute..."
                 className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5"
               />
+            </div>
+
+            <div>
+              <label className="block font-bold text-stone-700 mb-1.5">
+                Foto Bukti Timbangan / Muatan (Opsional, maks 1.5 MB)
+              </label>
+              {proofImage ? (
+                <div className="relative rounded-2xl overflow-hidden border border-emerald-200 bg-emerald-50/40 p-2 flex items-center gap-3">
+                  <img
+                    src={proofImage}
+                    alt="Preview bukti timbangan"
+                    className="w-20 h-16 object-cover rounded-xl border border-stone-200"
+                  />
+                  <span className="text-[11px] font-semibold text-[#064E3B] flex-1">
+                    Foto bukti siap dikirim bersama data ritase
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setProofImage(null)}
+                    className="p-1.5 rounded-xl bg-white hover:bg-red-50 text-stone-500 hover:text-red-600 border border-stone-200 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <label className="w-full py-3 px-4 rounded-2xl border-2 border-dashed border-stone-300 bg-[#FAFAF9] hover:bg-stone-100 text-stone-600 font-bold flex items-center justify-center gap-2 cursor-pointer transition">
+                  <Camera className="w-4 h-4" />
+                  <span>Unggah Foto Bukti Struk / Muatan</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoChange}
+                    className="hidden"
+                  />
+                </label>
+              )}
             </div>
 
             <button

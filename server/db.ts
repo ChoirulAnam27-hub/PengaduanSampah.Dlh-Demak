@@ -82,6 +82,20 @@ export async function initDatabase(): Promise<Pool> {
   await ensureColumnExists('users', 'auth_provider', "ENUM('LOCAL', 'GOOGLE') NOT NULL DEFAULT 'LOCAL'");
   await ensureColumnExists('drivers', 'user_id', 'INT NULL');
   await ensureColumnExists('deposits', 'user_id', 'INT NULL');
+  await ensureColumnExists('transportations', 'proof_image', 'MEDIUMTEXT NULL');
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      actor_id INT NULL,
+      actor_name VARCHAR(150) NOT NULL,
+      actor_role VARCHAR(30) NOT NULL,
+      action VARCHAR(100) NOT NULL,
+      target VARCHAR(150) NOT NULL,
+      detail TEXT NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB;
+  `);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS active_trips (

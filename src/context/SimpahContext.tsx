@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import type {
   ActiveTrip,
+  AuditLog,
   BootstrapPayload,
   Deposit,
   Driver,
@@ -74,6 +75,7 @@ interface SimpahContextValue {
     transport_date: string;
     status?: string;
     notes?: string;
+    proof_image?: string | null;
   }) => Promise<boolean>;
   updateTransportation: (
     id: number,
@@ -110,6 +112,9 @@ interface SimpahContextValue {
     notes?: string;
   }) => Promise<boolean>;
   updateDepositStatus: (id: number, status: string) => Promise<boolean>;
+  createWasteType: (payload: Omit<WasteType, 'id'>) => Promise<boolean>;
+  updateWasteType: (id: number, payload: Omit<WasteType, 'id'>) => Promise<boolean>;
+  deleteWasteType: (id: number) => Promise<boolean>;
   updateWasteTypePrice: (id: number, price_per_kg: number) => Promise<boolean>;
   withdrawals: Withdrawal[];
   createWithdrawal: (payload: {
@@ -120,6 +125,8 @@ interface SimpahContextValue {
     notes?: string;
   }) => Promise<boolean>;
   updateWithdrawalStatus: (id: number, status: 'Disetujui' | 'Ditolak') => Promise<boolean>;
+  changePassword: (current_password: string, new_password: string) => Promise<{ ok: boolean; error?: string }>;
+  fetchAuditLogs: () => Promise<AuditLog[]>;
 }
 
 const SimpahContext = createContext<SimpahContextValue | null>(null);
@@ -433,6 +440,37 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     showToast('Anda telah keluar dari aplikasi.');
   }, [showToast]);
 
+  const changePassword = useCallback(
+    async (current_password: string, new_password: string) => {
+      try {
+        const res = await authFetch('/api/auth/change-password', {
+          method: 'POST',
+          body: JSON.stringify({ current_password, new_password }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { ok: false, error: data.error || 'Gagal mengganti password.' };
+        }
+        showToast('Password akun berhasil diperbarui!');
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Gagal menghubungi server.' };
+      }
+    },
+    [authFetch, showToast]
+  );
+
+  const fetchAuditLogs = useCallback(async () => {
+    try {
+      const res = await authFetch('/api/audit-logs');
+      if (!res.ok) return [];
+      const rows: AuditLog[] = await res.json();
+      return rows;
+    } catch {
+      return [];
+    }
+  }, [authFetch]);
+
   const createTransportation = useCallback(
     async (payload: {
       driver_id: number;
@@ -443,6 +481,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       transport_date: string;
       status?: string;
       notes?: string;
+      proof_image?: string | null;
     }) => {
       try {
         const res = await authFetch('/api/transportations', {
@@ -797,6 +836,73 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [authFetch, showToast, syncLiveNotifications]
   );
 
+  const createWasteType = useCallback(
+    async (payload: Omit<WasteType, 'id'>) => {
+      try {
+        const res = await authFetch('/api/waste-types', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || 'Gagal menambah jenis sampah.');
+        }
+        const created: WasteType = await res.json();
+        setWasteTypes((prev) => [...prev, created]);
+        showToast(`Jenis sampah "${created.name}" berhasil ditambahkan.`);
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal menambah jenis sampah.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
+  const updateWasteType = useCallback(
+    async (id: number, payload: Omit<WasteType, 'id'>) => {
+      try {
+        const res = await authFetch(`/api/waste-types/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || 'Gagal memperbarui jenis sampah.');
+        }
+        const updated: WasteType = await res.json();
+        setWasteTypes((prev) => prev.map((wt) => (wt.id === id ? updated : wt)));
+        showToast(`Jenis sampah "${updated.name}" berhasil diperbarui.`);
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal memperbarui jenis sampah.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
+  const deleteWasteType = useCallback(
+    async (id: number) => {
+      try {
+        const res = await authFetch(`/api/waste-types/${id}`, {
+          method: 'DELETE',
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || 'Gagal menghapus jenis sampah.');
+        }
+        setWasteTypes((prev) => prev.filter((wt) => wt.id !== id));
+        showToast('Jenis sampah berhasil dihapus.');
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal menghapus jenis sampah.', 'error');
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
   const updateWasteTypePrice = useCallback(
     async (id: number, price_per_kg: number) => {
       try {
@@ -916,10 +1022,15 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         deleteFacility,
         createDeposit,
         updateDepositStatus,
+        createWasteType,
+        updateWasteType,
+        deleteWasteType,
         updateWasteTypePrice,
         withdrawals,
         createWithdrawal,
         updateWithdrawalStatus,
+        changePassword,
+        fetchAuditLogs,
       }}
     >
       {children}

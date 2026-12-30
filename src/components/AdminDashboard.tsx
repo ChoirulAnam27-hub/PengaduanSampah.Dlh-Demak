@@ -29,6 +29,7 @@ import { TripMiniTimeline } from './TripTimeline';
 export const AdminDashboard: React.FC = () => {
   const { drivers, facilities, transportations, deposits, activeTrips, setActiveMenu } = useSimpah();
   const [chartMode, setChartMode] = useState<'area' | 'bar'>('area');
+  const [chartRange, setChartRange] = useState<'7d' | '30d' | 'all'>('all');
 
   const kpi = useMemo(() => {
     const totalKg = transportations.reduce((sum, t) => sum + Number(t.weight_kg), 0);
@@ -70,7 +71,16 @@ export const AdminDashboard: React.FC = () => {
       { tanggal: string; organik: number; anorganik: number; b3: number }
     > = {};
 
+    const now = new Date();
+    const cutoff =
+      chartRange === 'all'
+        ? null
+        : new Date(now.getTime() - (chartRange === '7d' ? 7 : 30) * 24 * 60 * 60 * 1000)
+            .toISOString()
+            .slice(0, 10);
+
     for (const t of transportations) {
+      if (cutoff && t.transport_date < cutoff) continue;
       const dateKey = t.transport_date;
       if (!grouped[dateKey]) {
         const d = new Date(`${dateKey}T00:00:00`);
@@ -93,7 +103,7 @@ export const AdminDashboard: React.FC = () => {
         anorganik: Number(v.anorganik.toFixed(2)),
         b3: Number(v.b3.toFixed(2)),
       }));
-  }, [transportations]);
+  }, [transportations, chartRange]);
 
   const recentTransports = transportations.slice(0, 5);
 
@@ -308,23 +318,44 @@ export const AdminDashboard: React.FC = () => {
                 Akumulasi tonase Organik, Anorganik, serta B3/Residu berdasarkan log ritase
               </p>
             </div>
-            <div className="inline-flex bg-stone-100 p-1 rounded-xl border border-stone-200 self-start">
-              <button
-                onClick={() => setChartMode('area')}
-                className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
-                  chartMode === 'area' ? 'bg-[#064E3B] text-white' : 'text-stone-600'
-                }`}
-              >
-                Area
-              </button>
-              <button
-                onClick={() => setChartMode('bar')}
-                className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
-                  chartMode === 'bar' ? 'bg-[#064E3B] text-white' : 'text-stone-600'
-                }`}
-              >
-                Batang
-              </button>
+            <div className="flex flex-wrap items-center gap-2 self-start">
+              <div className="inline-flex bg-stone-100 p-1 rounded-xl border border-stone-200">
+                {(
+                  [
+                    { key: '7d', label: '7 Hari' },
+                    { key: '30d', label: '30 Hari' },
+                    { key: 'all', label: 'Semua' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.key}
+                    onClick={() => setChartRange(opt.key)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                      chartRange === opt.key ? 'bg-white text-[#064E3B] shadow-2xs' : 'text-stone-500'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <div className="inline-flex bg-stone-100 p-1 rounded-xl border border-stone-200">
+                <button
+                  onClick={() => setChartMode('area')}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                    chartMode === 'area' ? 'bg-[#064E3B] text-white' : 'text-stone-600'
+                  }`}
+                >
+                  Area
+                </button>
+                <button
+                  onClick={() => setChartMode('bar')}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                    chartMode === 'bar' ? 'bg-[#064E3B] text-white' : 'text-stone-600'
+                  }`}
+                >
+                  Batang
+                </button>
+              </div>
             </div>
           </div>
 

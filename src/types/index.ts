@@ -60,6 +60,18 @@ export interface Transportation {
   transport_time: string;
   status: TransportStatus;
   notes: string;
+  proof_image?: string | null;
+}
+
+export interface AuditLog {
+  id: number;
+  actor_id?: number | null;
+  actor_name: string;
+  actor_role: string;
+  action: string;
+  target: string;
+  detail: string;
+  created_at: string;
 }
 
 export interface Facility {

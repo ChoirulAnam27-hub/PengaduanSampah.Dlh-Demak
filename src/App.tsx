@@ -19,6 +19,8 @@ import {
   Wallet,
   LogOut,
   Banknote,
+  History,
+  KeyRound,
 } from 'lucide-react';
 import { SimpahProvider, useSimpah } from './context/SimpahContext';
 import { EcoLogoSVG } from './components/EcoIllustrations';
@@ -28,6 +30,7 @@ import { AdminTransports } from './components/AdminTransports';
 import { AdminFacilities } from './components/AdminFacilities';
 import { AdminCitizenDeposits } from './components/AdminCitizenDeposits';
 import { AdminWastePrices } from './components/AdminWastePrices';
+import { AdminAuditLogs } from './components/AdminAuditLogs';
 import { AdminReports } from './components/AdminReports';
 import { DriverWorkspace } from './components/DriverWorkspace';
 import { CitizenPortal } from './components/CitizenPortal';
@@ -48,6 +51,10 @@ const SimpahShell: React.FC = () => {
     activeMenu,
     setActiveMenu,
     logout,
+    changePassword,
+    transportations,
+    deposits,
+    withdrawals,
     toast,
     notifications,
     markAllNotificationsRead,
@@ -56,6 +63,44 @@ const SimpahShell: React.FC = () => {
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [pwForm, setPwForm] = useState({ current: '', next: '', confirm: '' });
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwSaving, setPwSaving] = useState(false);
+
+  const pendingCounts = useMemo(
+    () => ({
+      transports: transportations.filter((t) => t.status === 'Menunggu Validasi').length,
+      deposits: deposits.filter((d) => d.status === 'Tercatat').length,
+      withdrawals: withdrawals.filter((w) => w.status === 'Menunggu').length,
+    }),
+    [transportations, deposits, withdrawals]
+  );
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError(null);
+    if (pwForm.next.length < 6) {
+      setPwError('Password baru minimal 6 karakter.');
+      return;
+    }
+    if (pwForm.next !== pwForm.confirm) {
+      setPwError('Konfirmasi password baru tidak cocok.');
+      return;
+    }
+    setPwSaving(true);
+    try {
+      const res = await changePassword(pwForm.current, pwForm.next);
+      if (!res.ok) {
+        setPwError(res.error || 'Gagal mengganti password.');
+      } else {
+        setPwForm({ current: '', next: '', confirm: '' });
+        setShowPasswordModal(false);
+      }
+    } finally {
+      setPwSaving(false);
+    }
+  };
 
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.read).length,
@@ -65,27 +110,28 @@ const SimpahShell: React.FC = () => {
   const navigationItems = useMemo(() => {
     if (currentRole === 'ADMIN') {
       return [
-        { id: 'dashboard', label: 'Dashboard Eksekutif', icon: LayoutDashboard },
-        { id: 'transports', label: 'Pengangkutan & Driver', icon: Truck },
-        { id: 'facilities', label: 'Peta & Fasilitas 3R', icon: Factory },
-        { id: 'citizen-deposits', label: 'Setoran & Saldo Warga', icon: Wallet },
-        { id: 'waste-prices', label: 'Harga & Jenis Sampah', icon: Banknote },
-        { id: 'reports', label: 'Rekapitulasi & Laporan', icon: FileText },
+        { id: 'dashboard', label: 'Dashboard Eksekutif', icon: LayoutDashboard, badge: 0 },
+        { id: 'transports', label: 'Pengangkutan & Driver', icon: Truck, badge: pendingCounts.transports },
+        { id: 'facilities', label: 'Peta & Fasilitas 3R', icon: Factory, badge: 0 },
+        { id: 'citizen-deposits', label: 'Setoran & Saldo Warga', icon: Wallet, badge: pendingCounts.deposits },
+        { id: 'waste-prices', label: 'Harga & Jenis Sampah', icon: Banknote, badge: 0 },
+        { id: 'reports', label: 'Rekapitulasi & Laporan', icon: FileText, badge: 0 },
+        { id: 'audit-logs', label: 'Log Aktivitas', icon: History, badge: 0 },
       ];
     }
     if (currentRole === 'DRIVER') {
       return [
-        { id: 'driver-ops', label: 'Tugas & Timbangan Muatan', icon: Truck },
-        { id: 'driver-history', label: 'Riwayat Ritase Pribadi', icon: Clock },
+        { id: 'driver-ops', label: 'Tugas & Timbangan Muatan', icon: Truck, badge: 0 },
+        { id: 'driver-history', label: 'Riwayat Ritase Pribadi', icon: Clock, badge: 0 },
       ];
     }
     return [
-      { id: 'public-map', label: 'Direktori & Peta 3R', icon: MapPin },
-      { id: 'public-deposit', label: 'Setor Sampah Daur Ulang', icon: Recycle },
-      { id: 'public-withdraw', label: 'Tabungan & Penarikan Saldo', icon: Wallet },
-      { id: 'public-edu', label: 'Edukasi Pemilahan 3R', icon: BookOpen },
+      { id: 'public-map', label: 'Direktori & Peta 3R', icon: MapPin, badge: 0 },
+      { id: 'public-deposit', label: 'Setor Sampah Daur Ulang', icon: Recycle, badge: 0 },
+      { id: 'public-withdraw', label: 'Tabungan & Penarikan Saldo', icon: Wallet, badge: 0 },
+      { id: 'public-edu', label: 'Edukasi Pemilahan 3R', icon: BookOpen, badge: 0 },
     ];
-  }, [currentRole]);
+  }, [currentRole, pendingCounts]);
 
   const currentPageTitle =
     navigationItems.find((n) => n.id === activeMenu)?.label || 'SIMPAH Kabupaten Demak';
@@ -203,14 +249,25 @@ const SimpahShell: React.FC = () => {
                     setActiveMenu(item.id);
                     setMobileSidebarOpen(false);
                   }}
-                  className={`w-full flex items-center space-x-3 px-4 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
+                  className={`w-full flex items-center justify-between gap-2 px-4 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
                     isActive
                       ? 'bg-[#D97706] text-white shadow-lg shadow-amber-950/30'
                       : 'text-emerald-100/85 hover:bg-emerald-800/70 hover:text-white'
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
+                  <span className="flex items-center space-x-3 min-w-0">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.badge > 0 && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
+                        isActive ? 'bg-white text-[#D97706]' : 'bg-[#D97706] text-white'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
                 </button>
                 {currentRole === 'ADMIN' && item.id === 'citizen-deposits' && (
                   <button
@@ -218,14 +275,27 @@ const SimpahShell: React.FC = () => {
                       setActiveMenu('citizen-withdrawals');
                       setMobileSidebarOpen(false);
                     }}
-                    className={`w-[calc(100%-1.25rem)] ml-5 flex items-center space-x-2.5 px-3.5 py-2.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                    className={`w-[calc(100%-1.25rem)] ml-5 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
                       activeMenu === 'citizen-withdrawals'
                         ? 'bg-[#D97706] text-white shadow-md shadow-amber-950/30'
                         : 'text-emerald-100/75 hover:bg-emerald-800/60 hover:text-white'
                     }`}
                   >
-                    <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
-                    <span>Permintaan Penarikan</span>
+                    <span className="flex items-center space-x-2.5 min-w-0">
+                      <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
+                      <span className="truncate">Permintaan Penarikan</span>
+                    </span>
+                    {pendingCounts.withdrawals > 0 && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
+                          activeMenu === 'citizen-withdrawals'
+                            ? 'bg-white text-[#D97706]'
+                            : 'bg-rose-500 text-white'
+                        }`}
+                      >
+                        {pendingCounts.withdrawals}
+                      </span>
+                    )}
                   </button>
                 )}
               </React.Fragment>
@@ -346,6 +416,19 @@ const SimpahShell: React.FC = () => {
                     {ROLE_LABELS[currentRole]}
                   </p>
                 </div>
+                {currentUser?.auth_provider !== 'GOOGLE' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPwError(null);
+                      setShowPasswordModal(true);
+                    }}
+                    title="Ganti Password"
+                    className="p-1.5 rounded-xl bg-white hover:bg-emerald-50 text-stone-600 hover:text-[#064E3B] border border-stone-200 transition-colors cursor-pointer"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 <button
                   onClick={logout}
                   className="px-3 py-1.5 rounded-xl bg-white hover:bg-red-50 text-stone-700 hover:text-red-700 border border-stone-200 text-xs font-bold flex items-center space-x-1.5 transition-colors cursor-pointer"
@@ -389,6 +472,7 @@ const SimpahShell: React.FC = () => {
                 <AdminCitizenDeposits initialTab="withdrawals" />
               )}
               {currentRole === 'ADMIN' && activeMenu === 'waste-prices' && <AdminWastePrices />}
+              {currentRole === 'ADMIN' && activeMenu === 'audit-logs' && <AdminAuditLogs />}
               {currentRole === 'ADMIN' && activeMenu === 'reports' && <AdminReports />}
               {currentRole === 'DRIVER' && <DriverWorkspace />}
               {currentRole === 'CITIZEN' && <CitizenPortal />}
@@ -396,6 +480,84 @@ const SimpahShell: React.FC = () => {
           )}
         </main>
       </div>
+
+      {/* MODAL GANTI PASSWORD */}
+      {showPasswordModal && (
+        <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border border-stone-200">
+            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-[#1E293B]">Ganti Password Akun</h3>
+                <p className="text-[11px] text-stone-500">{currentUser?.email}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPasswordModal(false)}
+                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {pwError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-semibold">
+                {pwError}
+              </div>
+            )}
+
+            <form onSubmit={handlePasswordSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">Password Saat Ini</label>
+                <input
+                  type="password"
+                  required
+                  value={pwForm.current}
+                  onChange={(e) => setPwForm({ ...pwForm, current: e.target.value })}
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">Password Baru (min 6 karakter)</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={pwForm.next}
+                  onChange={(e) => setPwForm({ ...pwForm, next: e.target.value })}
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">Konfirmasi Password Baru</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={pwForm.confirm}
+                  onChange={(e) => setPwForm({ ...pwForm, confirm: e.target.value })}
+                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
+                />
+              </div>
+              <div className="flex justify-end space-x-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPasswordModal(false)}
+                  className="px-4 py-2 rounded-xl border border-stone-200 font-bold text-stone-600 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={pwSaving}
+                  className="px-5 py-2 rounded-xl bg-[#064E3B] hover:bg-emerald-950 text-white font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {pwSaving ? 'Menyimpan...' : 'Simpan Password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

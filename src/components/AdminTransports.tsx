@@ -9,6 +9,7 @@ import {
   Truck,
   UserCheck,
   Power,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import type { Driver, DriverStatus, Transportation } from '../types';
@@ -61,6 +62,7 @@ export const AdminTransports: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<{ type: 'transport' | 'driver'; id: number; label: string } | null>(
     null
   );
+  const [previewProof, setPreviewProof] = useState<{ ticket: string; image: string } | null>(null);
 
   // Driver Modal
   const [showDriverModal, setShowDriverModal] = useState(false);
@@ -380,6 +382,17 @@ export const AdminTransports: React.FC = () => {
                       </td>
                       <td className="py-3.5 px-4">
                         <div className="flex items-center justify-center space-x-1.5">
+                          {item.proof_image && (
+                            <button
+                              onClick={() =>
+                                setPreviewProof({ ticket: item.ticket_code, image: item.proof_image! })
+                              }
+                              title="Lihat Foto Bukti Timbangan"
+                              className="p-1.5 rounded-lg text-emerald-700 bg-emerald-50 hover:bg-emerald-100 cursor-pointer"
+                            >
+                              <ImageIcon className="w-4 h-4" />
+                            </button>
+                          )}
                           <button
                             onClick={() => openEditTransportModal(item)}
                             title="Edit Data"
@@ -784,6 +797,29 @@ export const AdminTransports: React.FC = () => {
       )}
 
       {/* DELETE CONFIRMATION MODAL */}
+      {previewProof && (
+        <div className="fixed inset-0 bg-stone-900/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-5 shadow-2xl space-y-4 border border-stone-200">
+            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+              <h3 className="text-base font-extrabold text-[#1E293B]">
+                Foto Bukti Timbangan — {previewProof.ticket}
+              </h3>
+              <button
+                onClick={() => setPreviewProof(null)}
+                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <img
+              src={previewProof.image}
+              alt={`Bukti ${previewProof.ticket}`}
+              className="w-full max-h-[65vh] object-contain rounded-2xl border border-stone-200 bg-stone-50"
+            />
+          </div>
+        </div>
+      )}
+
       {deleteTarget && (
         <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border border-stone-200">

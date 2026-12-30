@@ -5,10 +5,36 @@ import { useSimpah } from '../context/SimpahContext';
 export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdrawals' }> = ({
   initialTab = 'deposits',
 }) => {
-  const { deposits, updateDepositStatus, withdrawals, updateWithdrawalStatus } = useSimpah();
+  const { users, deposits, updateDepositStatus, withdrawals, updateWithdrawalStatus } = useSimpah();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [activeTab, setActiveTab] = useState<'deposits' | 'withdrawals'>(initialTab);
+
+  const citizenAccounts = useMemo(() => {
+    return users
+      .filter((u) => u.role === 'CITIZEN')
+      .map((u) => {
+        const userDeps = deposits.filter(
+          (d) => d.citizen_name.toLowerCase() === u.name.toLowerCase() && d.status !== 'Ditolak'
+        );
+        const totalWeight = userDeps.reduce((s, d) => s + Number(d.weight_kg), 0);
+        const gross = userDeps.reduce((s, d) => s + Number(d.estimated_value_idr), 0);
+        const withdrawn = withdrawals
+          .filter(
+            (w) =>
+              w.citizen_name.toLowerCase() === u.name.toLowerCase() &&
+              w.status === 'Disetujui'
+          )
+          .reduce((s, w) => s + Number(w.amount_idr), 0);
+        return {
+          ...u,
+          depositCount: userDeps.length,
+          totalWeight,
+          withdrawn,
+          balance: Math.max(0, gross - withdrawn),
+        };
+      });
+  }, [users, deposits, withdrawals]);
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -96,7 +122,7 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
       totalWeight: totalWeight.toFixed(1),
       citizenBalances: Object.values(perCitizen).sort((a, b) => b.balance - a.balance),
     };
-  }, [deposits]);
+  }, [deposits, withdrawals]);
 
   if (activeTab === 'withdrawals') {
     return (
@@ -403,6 +429,78 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
               </tbody>
             </table>
           </div>
+        </div>
+      </div>
+
+      {/* DAFTAR AKUN WARGA / PENGEPUL */}
+      <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-base font-extrabold text-[#1E293B]">
+              Manajemen Akun Warga / Pengepul ({citizenAccounts.length})
+            </h3>
+            <p className="text-xs text-stone-500">
+              Daftar seluruh akun warga terdaftar beserta metode login, total setor, penarikan, dan saldo aktif
+            </p>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto rounded-2xl border border-stone-200">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-stone-50 border-b border-stone-200 text-[11px] font-bold uppercase text-stone-500">
+                <th className="py-3 px-4">Warga</th>
+                <th className="py-3 px-4">Email</th>
+                <th className="py-3 px-4 text-center">Metode Daftar</th>
+                <th className="py-3 px-4 text-right">Setoran</th>
+                <th className="py-3 px-4 text-right">Total Berat</th>
+                <th className="py-3 px-4 text-right">Sudah Ditarik</th>
+                <th className="py-3 px-4 text-right">Saldo Aktif</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100">
+              {citizenAccounts.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-stone-400">
+                    Belum ada akun warga yang terdaftar.
+                  </td>
+                </tr>
+              ) : (
+                citizenAccounts.map((acc) => (
+                  <tr key={acc.id} className="hover:bg-emerald-50/30">
+                    <td className="py-3 px-4 font-bold text-[#1E293B]">
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-7 h-7 rounded-xl bg-[#064E3B] text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                          {acc.avatar}
+                        </span>
+                        <span>{acc.name}</span>
+                      </div>
+                    </td>
+                    <td className="py-3 px-4 text-stone-600">{acc.email}</td>
+                    <td className="py-3 px-4 text-center">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                          acc.auth_provider === 'GOOGLE'
+                            ? 'bg-sky-100 text-sky-800'
+                            : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        {acc.auth_provider === 'GOOGLE' ? 'Google' : 'Email'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-right font-semibold">{acc.depositCount}x</td>
+                    <td className="py-3 px-4 text-right font-semibold">{acc.totalWeight.toFixed(1)} kg</td>
+                    <td className="py-3 px-4 text-right text-stone-600">
+                      Rp {acc.withdrawn.toLocaleString('id-ID')}
+                    </td>
+                    <td className="py-3 px-4 text-right font-extrabold text-[#064E3B]">
+                      Rp {acc.balance.toLocaleString('id-ID')}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
