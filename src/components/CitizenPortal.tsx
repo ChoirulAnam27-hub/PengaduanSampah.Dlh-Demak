@@ -492,6 +492,11 @@ export const CitizenPortal: React.FC = () => {
                       {dep.status}
                     </span>
                   </div>
+                  {dep.status === 'Ditolak' && dep.rejection_reason && (
+                    <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
+                      Alasan ditolak: {dep.rejection_reason}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -926,6 +931,11 @@ export const CitizenPortal: React.FC = () => {
                         {dep.status}
                       </span>
                     </div>
+                    {dep.status === 'Ditolak' && dep.rejection_reason && (
+                      <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
+                        Alasan ditolak: {dep.rejection_reason}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
