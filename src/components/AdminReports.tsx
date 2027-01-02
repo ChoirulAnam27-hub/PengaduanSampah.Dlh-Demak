@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Calendar, Download, Printer, FileText, Truck, Wallet, Banknote, FileSpreadsheet } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Calendar, Download, Printer, FileText, Truck, Wallet, Banknote, FileSpreadsheet, Search, Filter } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import { EcoLogoSVG } from './EcoIllustrations';
 
@@ -162,8 +162,23 @@ export const AdminReports: React.FC = () => {
 
   const [startDate, setStartDate] = useState<string>(earliestDataDate);
   const [endDate, setEndDate] = useState<string>(todayKey);
+  const [dateTouched, setDateTouched] = useState(false);
+  const [reportSearch, setReportSearch] = useState('');
+  const [reportStatusFilter, setReportStatusFilter] = useState('ALL');
+
+  useEffect(() => {
+    if (!dateTouched) {
+      setStartDate(earliestDataDate);
+    }
+  }, [earliestDataDate, dateTouched]);
+
+  useEffect(() => {
+    setReportStatusFilter('ALL');
+    setReportSearch('');
+  }, [reportTab]);
 
   const applyPresetRange = (preset: 'today' | '7d' | 'month' | 'all') => {
+    setDateTouched(true);
     const now = new Date();
     const end = toLocalDateKey(now);
     if (preset === 'today') {
@@ -182,24 +197,55 @@ export const AdminReports: React.FC = () => {
     }
   };
 
+  const normalizedQuery = reportSearch.trim().toLowerCase();
+
   const filteredTransports = useMemo(
     () =>
-      transportations.filter((t) => t.transport_date >= startDate && t.transport_date <= endDate),
-    [transportations, startDate, endDate]
+      transportations.filter((t) => {
+        if (t.transport_date < startDate || t.transport_date > endDate) return false;
+        if (reportStatusFilter !== 'ALL' && t.status !== reportStatusFilter) return false;
+        if (!normalizedQuery) return true;
+        return (
+          t.ticket_code.toLowerCase().includes(normalizedQuery) ||
+          (t.driver_name || '').toLowerCase().includes(normalizedQuery) ||
+          t.origin_location.toLowerCase().includes(normalizedQuery) ||
+          t.destination.toLowerCase().includes(normalizedQuery)
+        );
+      }),
+    [transportations, startDate, endDate, reportStatusFilter, normalizedQuery]
   );
 
   const filteredDeposits = useMemo(
-    () => deposits.filter((d) => d.deposit_date >= startDate && d.deposit_date <= endDate),
-    [deposits, startDate, endDate]
+    () =>
+      deposits.filter((d) => {
+        if (d.deposit_date < startDate || d.deposit_date > endDate) return false;
+        if (reportStatusFilter !== 'ALL' && d.status !== reportStatusFilter) return false;
+        if (!normalizedQuery) return true;
+        return (
+          d.deposit_code.toLowerCase().includes(normalizedQuery) ||
+          d.citizen_name.toLowerCase().includes(normalizedQuery) ||
+          (d.facility_name || '').toLowerCase().includes(normalizedQuery) ||
+          d.waste_category.toLowerCase().includes(normalizedQuery)
+        );
+      }),
+    [deposits, startDate, endDate, reportStatusFilter, normalizedQuery]
   );
 
   const filteredWithdrawals = useMemo(
     () =>
       withdrawals.filter((w) => {
         const d = parseTimestampToLocalDateKey(w.created_at);
-        return !d || (d >= startDate && d <= endDate);
+        if (d && (d < startDate || d > endDate)) return false;
+        if (reportStatusFilter !== 'ALL' && w.status !== reportStatusFilter) return false;
+        if (!normalizedQuery) return true;
+        return (
+          w.withdrawal_code.toLowerCase().includes(normalizedQuery) ||
+          w.citizen_name.toLowerCase().includes(normalizedQuery) ||
+          (w.facility_name || '').toLowerCase().includes(normalizedQuery) ||
+          w.method.toLowerCase().includes(normalizedQuery)
+        );
       }),
-    [withdrawals, startDate, endDate]
+    [withdrawals, startDate, endDate, reportStatusFilter, normalizedQuery]
   );
 
   const transportSummary = useMemo(() => {
@@ -470,14 +516,20 @@ export const AdminReports: React.FC = () => {
               <input
                 type="date"
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                onChange={(e) => {
+                  setDateTouched(true);
+                  setStartDate(e.target.value);
+                }}
                 className="bg-transparent font-semibold text-stone-700 focus:outline-none"
               />
               <span className="text-stone-400">s/d</span>
               <input
                 type="date"
                 value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
+                onChange={(e) => {
+                  setDateTouched(true);
+                  setEndDate(e.target.value);
+                }}
                 className="bg-transparent font-semibold text-stone-700 focus:outline-none"
               />
             </div>
@@ -501,6 +553,51 @@ export const AdminReports: React.FC = () => {
                   {p.label}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={reportSearch}
+                onChange={(e) => setReportSearch(e.target.value)}
+                placeholder="Filter cepat kode, nama driver/warga, lokasi, atau fasilitas..."
+                className="w-full pl-10 pr-4 py-2 bg-[#FAFAF9] border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#10B981]"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <Filter className="w-4 h-4 text-stone-400 shrink-0" />
+              <select
+                value={reportStatusFilter}
+                onChange={(e) => setReportStatusFilter(e.target.value)}
+                className="bg-[#FAFAF9] border border-stone-200 rounded-xl px-3 py-2 text-xs font-semibold text-stone-700"
+              >
+                <option value="ALL">Semua Status</option>
+                {reportTab === 'transports' && (
+                  <>
+                    <option value="Terverifikasi">Terverifikasi</option>
+                    <option value="Menunggu Validasi">Menunggu Validasi</option>
+                    <option value="Selesai">Selesai</option>
+                  </>
+                )}
+                {reportTab === 'deposits' && (
+                  <>
+                    <option value="Tercatat">Tercatat</option>
+                    <option value="Terverifikasi">Terverifikasi</option>
+                    <option value="Selesai">Selesai</option>
+                    <option value="Ditolak">Ditolak</option>
+                  </>
+                )}
+                {reportTab === 'withdrawals' && (
+                  <>
+                    <option value="Menunggu">Menunggu</option>
+                    <option value="Disetujui">Disetujui</option>
+                    <option value="Ditolak">Ditolak</option>
+                  </>
+                )}
+              </select>
             </div>
           </div>
         </div>

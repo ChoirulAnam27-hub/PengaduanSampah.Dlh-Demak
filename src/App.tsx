@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Truck,
@@ -21,6 +21,9 @@ import {
   Banknote,
   History,
   KeyRound,
+  Users,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { SimpahProvider, useSimpah } from './context/SimpahContext';
 import { EcoLogoSVG } from './components/EcoIllustrations';
@@ -55,6 +58,7 @@ const SimpahShell: React.FC = () => {
     transportations,
     deposits,
     withdrawals,
+    passwordResetRequests,
     toast,
     notifications,
     markAllNotificationsRead,
@@ -63,19 +67,46 @@ const SimpahShell: React.FC = () => {
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const notifRef = useRef<HTMLDivElement | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [pwForm, setPwForm] = useState({ current: '', next: '', confirm: '' });
+  const [pwShow, setPwShow] = useState({ current: false, next: false, confirm: false });
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwSaving, setPwSaving] = useState(false);
+
+  useEffect(() => {
+    if (!notifOpen && !showPasswordModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setNotifOpen(false);
+        setShowPasswordModal(false);
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (notifOpen && notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [notifOpen, showPasswordModal]);
 
   const pendingCounts = useMemo(
     () => ({
       transports: transportations.filter((t) => t.status === 'Menunggu Validasi').length,
       deposits: deposits.filter((d) => d.status === 'Tercatat').length,
       withdrawals: withdrawals.filter((w) => w.status === 'Menunggu').length,
+      driverResets: passwordResetRequests.filter(
+        (r) => r.status === 'Menunggu' && r.user_role === 'DRIVER'
+      ).length,
+      passwordResets: passwordResetRequests.filter((r) => r.status === 'Menunggu').length,
     }),
-    [transportations, deposits, withdrawals]
+    [transportations, deposits, withdrawals, passwordResetRequests]
   );
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
@@ -112,9 +143,20 @@ const SimpahShell: React.FC = () => {
     if (currentRole === 'ADMIN') {
       return [
         { id: 'dashboard', label: 'Dashboard Eksekutif', icon: LayoutDashboard, badge: 0 },
-        { id: 'transports', label: 'Pengangkutan & Driver', icon: Truck, badge: pendingCounts.transports },
+        {
+          id: 'transports',
+          label: 'Pengangkutan & Driver',
+          icon: Truck,
+          badge: pendingCounts.transports + pendingCounts.driverResets,
+        },
         { id: 'facilities', label: 'Peta & Fasilitas 3R', icon: Factory, badge: 0 },
         { id: 'citizen-deposits', label: 'Setoran & Saldo Warga', icon: Wallet, badge: pendingCounts.deposits },
+        {
+          id: 'citizen-resets',
+          label: 'Manajemen Akun',
+          icon: Users,
+          badge: pendingCounts.passwordResets,
+        },
         { id: 'waste-prices', label: 'Harga & Jenis Sampah', icon: Banknote, badge: 0 },
         { id: 'reports', label: 'Rekapitulasi & Laporan', icon: FileText, badge: 0 },
         { id: 'audit-logs', label: 'Log Aktivitas', icon: History, badge: 0 },
@@ -155,7 +197,9 @@ const SimpahShell: React.FC = () => {
   }, [currentRole]);
 
   const currentPageTitle =
-    navigationItems.find((n) => n.id === activeMenu)?.label || 'SIMPAH Kabupaten Demak';
+    activeMenu === 'citizen-withdrawals'
+      ? 'Permintaan Penarikan'
+      : navigationItems.find((n) => n.id === activeMenu)?.label || 'SIMPAH Kabupaten Demak';
 
   if (!loading && !currentUser) {
     return (
@@ -379,7 +423,7 @@ const SimpahShell: React.FC = () => {
 
             <div className="flex items-center space-x-2 sm:space-x-3 shrink-0">
               {/* NOTIFICATION BELL */}
-              <div className="relative">
+              <div ref={notifRef} className="relative">
                 <button
                   onClick={() => setNotifOpen((o) => !o)}
                   className="p-2.5 rounded-2xl bg-stone-100 hover:bg-stone-200/70 border border-stone-200 text-stone-700 relative cursor-pointer"
@@ -462,6 +506,7 @@ const SimpahShell: React.FC = () => {
                       setShowPasswordModal(true);
                     }}
                     title="Ganti Password"
+                    aria-label="Ganti password akun"
                     className="p-1.5 rounded-xl bg-white hover:bg-emerald-50 text-stone-600 hover:text-[#064E3B] border border-stone-200 transition-colors cursor-pointer"
                   >
                     <KeyRound className="w-3.5 h-3.5" />
@@ -516,6 +561,9 @@ const SimpahShell: React.FC = () => {
               {currentRole === 'ADMIN' && activeMenu === 'citizen-withdrawals' && (
                 <AdminCitizenDeposits initialTab="withdrawals" />
               )}
+              {currentRole === 'ADMIN' && activeMenu === 'citizen-resets' && (
+                <AdminCitizenDeposits initialTab="resets" />
+              )}
               {currentRole === 'ADMIN' && activeMenu === 'waste-prices' && <AdminWastePrices />}
               {currentRole === 'ADMIN' && activeMenu === 'audit-logs' && <AdminAuditLogs />}
               {currentRole === 'ADMIN' && activeMenu === 'reports' && <AdminReports />}
@@ -568,8 +616,14 @@ const SimpahShell: React.FC = () => {
 
       {/* MODAL GANTI PASSWORD */}
       {showPasswordModal && currentRole !== 'ADMIN' && (
-        <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-[1050] flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border border-stone-200">
+        <div
+          onClick={() => setShowPasswordModal(false)}
+          className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-[1050] flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border border-stone-200"
+          >
             <div className="flex items-center justify-between border-b border-stone-100 pb-3">
               <div>
                 <h3 className="text-base font-extrabold text-[#1E293B]">Ganti Password Akun</h3>
@@ -578,6 +632,7 @@ const SimpahShell: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowPasswordModal(false)}
+                aria-label="Tutup modal ganti password"
                 className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -593,35 +648,66 @@ const SimpahShell: React.FC = () => {
             <form onSubmit={handlePasswordSubmit} className="space-y-3 text-xs">
               <div>
                 <label className="block font-bold text-stone-700 mb-1">Password Saat Ini</label>
-                <input
-                  type="password"
-                  required
-                  value={pwForm.current}
-                  onChange={(e) => setPwForm({ ...pwForm, current: e.target.value })}
-                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
-                />
+                <div className="relative">
+                  <input
+                    type={pwShow.current ? 'text' : 'password'}
+                    autoFocus
+                    required
+                    value={pwForm.current}
+                    onChange={(e) => setPwForm({ ...pwForm, current: e.target.value })}
+                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 pr-9 font-semibold"
+                  />
+                  <button
+                    type="button"
+                    aria-label={pwShow.current ? 'Sembunyikan password saat ini' : 'Tampilkan password saat ini'}
+                    onClick={() => setPwShow((p) => ({ ...p, current: !p.current }))}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                  >
+                    {pwShow.current ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="block font-bold text-stone-700 mb-1">Password Baru (min 6 karakter)</label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={pwForm.next}
-                  onChange={(e) => setPwForm({ ...pwForm, next: e.target.value })}
-                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
-                />
+                <div className="relative">
+                  <input
+                    type={pwShow.next ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={pwForm.next}
+                    onChange={(e) => setPwForm({ ...pwForm, next: e.target.value })}
+                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 pr-9 font-semibold"
+                  />
+                  <button
+                    type="button"
+                    aria-label={pwShow.next ? 'Sembunyikan password baru' : 'Tampilkan password baru'}
+                    onClick={() => setPwShow((p) => ({ ...p, next: !p.next }))}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                  >
+                    {pwShow.next ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="block font-bold text-stone-700 mb-1">Konfirmasi Password Baru</label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={pwForm.confirm}
-                  onChange={(e) => setPwForm({ ...pwForm, confirm: e.target.value })}
-                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
-                />
+                <div className="relative">
+                  <input
+                    type={pwShow.confirm ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={pwForm.confirm}
+                    onChange={(e) => setPwForm({ ...pwForm, confirm: e.target.value })}
+                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 pr-9 font-semibold"
+                  />
+                  <button
+                    type="button"
+                    aria-label={pwShow.confirm ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'}
+                    onClick={() => setPwShow((p) => ({ ...p, confirm: !p.confirm }))}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                  >
+                    {pwShow.confirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
               <div className="flex justify-end space-x-2 pt-2">
                 <button

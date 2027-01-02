@@ -18,6 +18,7 @@ export interface User {
   email: string;
   role: UserRole;
   auth_provider?: 'LOCAL' | 'GOOGLE';
+  status?: DriverStatus;
   avatar: string;
   driver_id?: number | null;
 }
@@ -74,6 +75,18 @@ export interface AuditLog {
   created_at: string;
 }
 
+export interface PasswordResetRequest {
+  id: number;
+  user_id: number;
+  user_name: string;
+  user_email: string;
+  user_role: 'DRIVER' | 'CITIZEN';
+  notes: string;
+  status: 'Menunggu' | 'Disetujui' | 'Ditolak';
+  created_at: string;
+  resolved_at?: string | null;
+}
+
 export interface Facility {
   id: number;
   name: string;
@@ -91,6 +104,7 @@ export interface Facility {
 export interface Deposit {
   id: number;
   deposit_code: string;
+  user_id?: number | null;
   citizen_name: string;
   facility_id: number;
   facility_name?: string;
@@ -147,4 +161,5 @@ export interface BootstrapPayload {
   withdrawals?: Withdrawal[];
   active_trips?: ActiveTrip[];
   notifications?: ServerNotification[];
+  password_reset_requests?: PasswordResetRequest[];
 }

@@ -7,6 +7,7 @@ import type {
   Driver,
   DriverStatus,
   Facility,
+  PasswordResetRequest,
   ServerNotification,
   Transportation,
   User,
@@ -126,7 +127,23 @@ interface SimpahContextValue {
   }) => Promise<boolean>;
   updateWithdrawalStatus: (id: number, status: 'Disetujui' | 'Ditolak') => Promise<boolean>;
   changePassword: (current_password: string, new_password: string) => Promise<{ ok: boolean; error?: string }>;
+  auditLogs: AuditLog[];
   fetchAuditLogs: () => Promise<AuditLog[]>;
+  passwordResetRequests: PasswordResetRequest[];
+  requestPasswordReset: (
+    email: string,
+    notes?: string
+  ) => Promise<{ ok: boolean; message?: string; error?: string }>;
+  adminResetUserPassword: (
+    userId: number,
+    newPassword: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  resolvePasswordResetRequest: (
+    id: number,
+    status: 'Disetujui' | 'Ditolak',
+    newPassword?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  toggleCitizenStatus: (userId: number, nextStatus: DriverStatus) => Promise<boolean>;
 }
 
 const SimpahContext = createContext<SimpahContextValue | null>(null);
@@ -147,6 +164,8 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [deposits, setDeposits] = useState<Deposit[]>([]);
   const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
   const [activeTrips, setActiveTrips] = useState<ActiveTrip[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [passwordResetRequests, setPasswordResetRequests] = useState<PasswordResetRequest[]>([]);
 
   const [toast, setToast] = useState<ToastState | null>(null);
   const [serverNotifications, setServerNotifications] = useState<ServerNotification[]>([]);
@@ -212,9 +231,16 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (init.body && !headers.has('Content-Type')) {
         headers.set('Content-Type', 'application/json');
       }
-      return fetch(input, { ...init, headers });
+      const res = await fetch(input, { ...init, headers });
+      if (res.status === 401 && token) {
+        localStorage.removeItem(TOKEN_STORAGE_KEY);
+        setToken(null);
+        setCurrentUser(null);
+        showToast('Sesi Anda telah berakhir. Silakan login kembali.', 'error');
+      }
+      return res;
     },
-    [token]
+    [token, showToast]
   );
 
   const setDefaultMenuForRole = useCallback((role: UserRole) => {
@@ -264,6 +290,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setWithdrawals(data.withdrawals || []);
       setActiveTrips(data.active_trips || []);
       setServerNotifications(data.notifications || []);
+      setPasswordResetRequests(data.password_reset_requests || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal terhubung ke server database SIMPAH.');
     } finally {
@@ -316,6 +343,9 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             transportations?: Transportation[];
             deposits?: Deposit[];
             withdrawals?: Withdrawal[];
+            users?: User[];
+            audit_logs?: AuditLog[];
+            password_reset_requests?: PasswordResetRequest[];
           };
           if (msg.type === 'sync') {
             if (Array.isArray(msg.active_trips)) setActiveTrips(msg.active_trips);
@@ -326,6 +356,11 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             if (Array.isArray(msg.transportations)) setTransportations(msg.transportations);
             if (Array.isArray(msg.deposits)) setDeposits(msg.deposits);
             if (Array.isArray(msg.withdrawals)) setWithdrawals(msg.withdrawals);
+            if (Array.isArray(msg.users)) setUsers(msg.users);
+            if (Array.isArray(msg.audit_logs)) setAuditLogs(msg.audit_logs);
+            if (Array.isArray(msg.password_reset_requests)) {
+              setPasswordResetRequests(msg.password_reset_requests);
+            }
           }
         } catch {
           // Ignore malformed frame
@@ -435,6 +470,7 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setDeposits([]);
     setWithdrawals([]);
     setActiveTrips([]);
+    setPasswordResetRequests([]);
     setServerNotifications([]);
     setReadNotifIds([]);
     showToast('Anda telah keluar dari aplikasi.');
@@ -458,6 +494,77 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     },
     [authFetch, showToast]
+  );
+
+  const requestPasswordReset = useCallback(async (email: string, notes = '') => {
+    try {
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, notes }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Gagal mengirim permintaan reset password.' };
+      }
+      return { ok: true, message: data.message };
+    } catch {
+      return { ok: false, error: 'Gagal menghubungi server autentikasi.' };
+    }
+  }, []);
+
+  const adminResetUserPassword = useCallback(
+    async (userId: number, newPassword: string) => {
+      try {
+        const res = await authFetch(`/api/admin/users/${userId}/reset-password`, {
+          method: 'POST',
+          body: JSON.stringify({ new_password: newPassword }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = data.error || 'Gagal mereset password pengguna.';
+          showToast(msg, 'error');
+          return { ok: false, error: msg };
+        }
+        setPasswordResetRequests((prev) =>
+          prev.map((r) => (r.user_id === userId && r.status === 'Menunggu' ? { ...r, status: 'Disetujui' } : r))
+        );
+        await syncLiveNotifications();
+        showToast('Password akun berhasil direset.');
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Gagal menghubungi server.' };
+      }
+    },
+    [authFetch, showToast, syncLiveNotifications]
+  );
+
+  const resolvePasswordResetRequest = useCallback(
+    async (id: number, status: 'Disetujui' | 'Ditolak', newPassword?: string) => {
+      try {
+        const res = await authFetch(`/api/admin/password-resets/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status, ...(newPassword ? { new_password: newPassword } : {}) }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = data.error || 'Gagal memproses permintaan reset password.';
+          showToast(msg, 'error');
+          return { ok: false, error: msg };
+        }
+        setPasswordResetRequests((prev) => prev.map((r) => (r.id === id ? data : r)));
+        await syncLiveNotifications();
+        showToast(
+          status === 'Disetujui'
+            ? `Password ${data.user_name} berhasil diperbarui.`
+            : `Permintaan reset password ${data.user_name} ditolak.`
+        );
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Gagal menghubungi server.' };
+      }
+    },
+    [authFetch, showToast, syncLiveNotifications]
   );
 
   const fetchAuditLogs = useCallback(async () => {
@@ -980,6 +1087,34 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [authFetch, showToast, syncLiveNotifications]
   );
 
+  const toggleCitizenStatus = useCallback(
+    async (userId: number, nextStatus: DriverStatus) => {
+      try {
+        const res = await authFetch(`/api/admin/users/${userId}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: nextStatus }),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || 'Gagal memperbarui status akun warga.');
+        }
+        const updated: User = await res.json();
+        setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
+        showToast(
+          `Akun ${updated.name} ${nextStatus === 'AKTIF' ? 'diaktifkan kembali' : 'dinonaktifkan'}.`
+        );
+        return true;
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Gagal memperbarui status akun warga.',
+          'error'
+        );
+        return false;
+      }
+    },
+    [authFetch, showToast]
+  );
+
   const currentRole: UserRole = currentUser?.role || 'CITIZEN';
 
   return (
@@ -1030,7 +1165,13 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         createWithdrawal,
         updateWithdrawalStatus,
         changePassword,
+        auditLogs,
         fetchAuditLogs,
+        passwordResetRequests,
+        requestPasswordReset,
+        adminResetUserPassword,
+        resolvePasswordResetRequest,
+        toggleCitizenStatus,
       }}
     >
       {children}

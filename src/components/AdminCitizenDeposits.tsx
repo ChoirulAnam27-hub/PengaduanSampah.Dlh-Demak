@@ -1,29 +1,191 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Search, Filter, Wallet, Users, CheckCircle2, Scale, Download, XCircle } from 'lucide-react';
+import {
+  Search,
+  Filter,
+  Wallet,
+  Users,
+  CheckCircle2,
+  Scale,
+  Download,
+  XCircle,
+  KeyRound,
+  X,
+  Copy,
+  Check,
+  Wand2,
+  AlertTriangle,
+  Power,
+} from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 
-export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdrawals' }> = ({
+type ConfirmActionState = {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  tone: 'emerald' | 'rose';
+  onConfirm: () => Promise<void>;
+};
+
+function generateTempPassword(): string {
+  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+  let out = 'simpah-';
+  for (let i = 0; i < 6; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdrawals' | 'resets' }> = ({
   initialTab = 'deposits',
 }) => {
-  const { users, deposits, updateDepositStatus, withdrawals, updateWithdrawalStatus } = useSimpah();
+  const {
+    users,
+    deposits,
+    updateDepositStatus,
+    withdrawals,
+    updateWithdrawalStatus,
+    passwordResetRequests,
+    adminResetUserPassword,
+    resolvePasswordResetRequest,
+    toggleCitizenStatus,
+    showToast,
+  } = useSimpah();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [activeTab, setActiveTab] = useState<'deposits' | 'withdrawals'>(initialTab);
+  const [resetSearch, setResetSearch] = useState('');
+  const [resetStatusFilter, setResetStatusFilter] = useState('ALL');
+  const [accountSearch, setAccountSearch] = useState('');
+  const [accountProviderFilter, setAccountProviderFilter] = useState<'ALL' | 'LOCAL' | 'GOOGLE'>('ALL');
+  const [activeTab, setActiveTab] = useState<'deposits' | 'withdrawals' | 'resets'>(initialTab);
+  const [resetTarget, setResetTarget] = useState<{
+    mode: 'direct' | 'request';
+    id: number;
+    name: string;
+    email: string;
+    roleLabel: string;
+  } | null>(null);
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [copiedPw, setCopiedPw] = useState(false);
+  const [resettingPw, setResettingPw] = useState(false);
+  const [processingKey, setProcessingKey] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<ConfirmActionState | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setResetTarget(null);
+      setConfirmAction(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const pendingResetRequests = useMemo(
+    () => passwordResetRequests.filter((r) => r.status === 'Menunggu'),
+    [passwordResetRequests]
+  );
+
+  const handleCopyPassword = async () => {
+    if (!newPasswordInput) return;
+    try {
+      await navigator.clipboard.writeText(newPasswordInput);
+      setCopiedPw(true);
+      showToast('Password sementara disalin ke clipboard.');
+      setTimeout(() => setCopiedPw(false), 2000);
+    } catch {
+      showToast('Gagal menyalin otomatis. Silakan salin manual.', 'error');
+    }
+  };
+
+  const runDepositStatusChange = async (id: number, nextStatus: string) => {
+    setProcessingKey(`dep-${id}`);
+    try {
+      await updateDepositStatus(id, nextStatus);
+    } finally {
+      setProcessingKey(null);
+    }
+  };
+
+  const requestDepositStatusChange = (id: number, code: string, citizenName: string, nextStatus: string) => {
+    if (nextStatus === 'Ditolak') {
+      setConfirmAction({
+        title: `Tolak Setoran ${code}?`,
+        description: `Setoran atas nama ${citizenName} tidak akan dihitung ke saldo tabungan warga dan tercatat permanen di Audit Trail.`,
+        confirmLabel: 'Ya, Tolak Setoran',
+        tone: 'rose',
+        onConfirm: async () => {
+          await runDepositStatusChange(id, 'Ditolak');
+        },
+      });
+      return;
+    }
+    void runDepositStatusChange(id, nextStatus);
+  };
+
+  const runWithdrawalStatusChange = (
+    id: number,
+    code: string,
+    citizenName: string,
+    amountIdr: number,
+    nextStatus: 'Disetujui' | 'Ditolak'
+  ) => {
+    setConfirmAction({
+      title: nextStatus === 'Disetujui' ? `Setujui Penarikan ${code}?` : `Tolak Penarikan ${code}?`,
+      description:
+        nextStatus === 'Disetujui'
+          ? `Saldo milik ${citizenName} sebesar Rp ${amountIdr.toLocaleString('id-ID')} akan ditandai telah dicairkan.`
+          : `Pengajuan penarikan Rp ${amountIdr.toLocaleString('id-ID')} milik ${citizenName} akan ditolak dan saldo tetap utuh.`,
+      confirmLabel: nextStatus === 'Disetujui' ? 'Ya, Setujui Pencairan' : 'Ya, Tolak Pengajuan',
+      tone: nextStatus === 'Disetujui' ? 'emerald' : 'rose',
+      onConfirm: async () => {
+        setProcessingKey(`wd-${id}`);
+        try {
+          await updateWithdrawalStatus(id, nextStatus);
+        } finally {
+          setProcessingKey(null);
+        }
+      },
+    });
+  };
+
+  const handleConfirmResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget || newPasswordInput.length < 6) return;
+    setResettingPw(true);
+    try {
+      const res =
+        resetTarget.mode === 'direct'
+          ? await adminResetUserPassword(resetTarget.id, newPasswordInput)
+          : await resolvePasswordResetRequest(resetTarget.id, 'Disetujui', newPasswordInput);
+      if (res.ok) {
+        setResetTarget(null);
+        setNewPasswordInput('');
+        setCopiedPw(false);
+      }
+    } finally {
+      setResettingPw(false);
+    }
+  };
 
   const citizenAccounts = useMemo(() => {
     return users
       .filter((u) => u.role === 'CITIZEN')
       .map((u) => {
         const userDeps = deposits.filter(
-          (d) => d.citizen_name.toLowerCase() === u.name.toLowerCase() && d.status !== 'Ditolak'
+          (d) =>
+            d.status !== 'Ditolak' &&
+            (d.user_id === u.id ||
+              (!d.user_id && d.citizen_name.toLowerCase() === u.name.toLowerCase()))
         );
         const totalWeight = userDeps.reduce((s, d) => s + Number(d.weight_kg), 0);
         const gross = userDeps.reduce((s, d) => s + Number(d.estimated_value_idr), 0);
         const withdrawn = withdrawals
           .filter(
             (w) =>
-              w.citizen_name.toLowerCase() === u.name.toLowerCase() &&
-              w.status === 'Disetujui'
+              w.status === 'Disetujui' &&
+              (w.user_id === u.id ||
+                (!w.user_id && w.citizen_name.toLowerCase() === u.name.toLowerCase()))
           )
           .reduce((s, w) => s + Number(w.amount_idr), 0);
         return {
@@ -35,6 +197,30 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
         };
       });
   }, [users, deposits, withdrawals]);
+
+  const filteredResetRequests = useMemo(() => {
+    const q = resetSearch.trim().toLowerCase();
+    return passwordResetRequests.filter((r) => {
+      const matchSearch =
+        !q ||
+        r.user_name.toLowerCase().includes(q) ||
+        r.user_email.toLowerCase().includes(q) ||
+        (r.notes || '').toLowerCase().includes(q);
+      const matchStatus = resetStatusFilter === 'ALL' || r.status === resetStatusFilter;
+      return matchSearch && matchStatus;
+    });
+  }, [passwordResetRequests, resetSearch, resetStatusFilter]);
+
+  const filteredCitizenAccounts = useMemo(() => {
+    const q = accountSearch.trim().toLowerCase();
+    return citizenAccounts.filter((acc) => {
+      const matchSearch =
+        !q || acc.name.toLowerCase().includes(q) || acc.email.toLowerCase().includes(q);
+      const matchProvider =
+        accountProviderFilter === 'ALL' || acc.auth_provider === accountProviderFilter;
+      return matchSearch && matchProvider;
+    });
+  }, [citizenAccounts, accountSearch, accountProviderFilter]);
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -55,9 +241,13 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
     const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
+    const now = new Date();
+    const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+      now.getDate()
+    ).padStart(2, '0')}`;
     const a = document.createElement('a');
     a.href = url;
-    a.download = `rekap-setoran-warga-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `rekap-setoran-warga-${localDate}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -95,24 +285,31 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
 
     const perCitizen: Record<
       string,
-      { name: string; count: number; weight: number; balance: number }
+      { key: string; name: string; count: number; weight: number; balance: number }
     > = {};
 
     for (const d of validDeposits) {
-      if (!perCitizen[d.citizen_name]) {
-        perCitizen[d.citizen_name] = { name: d.citizen_name, count: 0, weight: 0, balance: 0 };
+      const key = d.user_id ? `user-${d.user_id}` : `name-${d.citizen_name.trim().toLowerCase()}`;
+      if (!perCitizen[key]) {
+        perCitizen[key] = { key, name: d.citizen_name, count: 0, weight: 0, balance: 0 };
       }
-      perCitizen[d.citizen_name].count += 1;
-      perCitizen[d.citizen_name].weight += Number(d.weight_kg);
-      perCitizen[d.citizen_name].balance += Number(d.estimated_value_idr);
+      perCitizen[key].count += 1;
+      perCitizen[key].weight += Number(d.weight_kg);
+      perCitizen[key].balance += Number(d.estimated_value_idr);
     }
 
     for (const w of withdrawals) {
-      if (w.status === 'Disetujui' && perCitizen[w.citizen_name]) {
-        perCitizen[w.citizen_name].balance = Math.max(
-          0,
-          perCitizen[w.citizen_name].balance - Number(w.amount_idr)
+      if (w.status !== 'Disetujui') continue;
+      const byUserKey = w.user_id ? `user-${w.user_id}` : null;
+      const byNameKey = `name-${w.citizen_name.trim().toLowerCase()}`;
+      const matched =
+        (byUserKey && perCitizen[byUserKey]) ||
+        perCitizen[byNameKey] ||
+        Object.values(perCitizen).find(
+          (entry) => entry.name.trim().toLowerCase() === w.citizen_name.trim().toLowerCase()
         );
+      if (matched) {
+        matched.balance = Math.max(0, matched.balance - Number(w.amount_idr));
       }
     }
 
@@ -123,6 +320,488 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
       citizenBalances: Object.values(perCitizen).sort((a, b) => b.balance - a.balance),
     };
   }, [deposits, withdrawals]);
+
+  const resetRequestsCard = (
+    <div
+      className={`bg-white rounded-2xl p-6 border shadow-xs space-y-4 ${
+        pendingResetRequests.length > 0
+          ? 'border-amber-300 ring-1 ring-amber-200'
+          : 'border-stone-200/80'
+      }`}
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-amber-50 text-[#D97706] flex items-center justify-center shrink-0">
+            <KeyRound className="w-5 h-5" />
+          </div>
+          <div>
+            <h3 className="text-base font-extrabold text-[#1E293B]">
+              Permintaan Reset Password ({pendingResetRequests.length} Menunggu)
+            </h3>
+            <p className="text-xs text-stone-500">
+              Pengajuan lupa password dari Sopir Armada atau Warga. Setujui untuk menyetel password sementara.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {passwordResetRequests.length > 0 && (
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={resetSearch}
+              onChange={(e) => setResetSearch(e.target.value)}
+              placeholder="Cari nama, email, atau keterangan..."
+              className="w-full pl-10 pr-4 py-2 bg-[#FAFAF9] border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#10B981]"
+            />
+          </div>
+          <select
+            value={resetStatusFilter}
+            onChange={(e) => setResetStatusFilter(e.target.value)}
+            className="bg-[#FAFAF9] border border-stone-200 rounded-xl px-3 py-2 text-xs font-semibold text-stone-700"
+          >
+            <option value="ALL">Semua Status ({passwordResetRequests.length})</option>
+            <option value="Menunggu">Menunggu</option>
+            <option value="Disetujui">Disetujui</option>
+            <option value="Ditolak">Ditolak</option>
+          </select>
+        </div>
+      )}
+
+      {filteredResetRequests.length === 0 ? (
+        <p className="text-xs text-stone-400 py-6 text-center">
+          {passwordResetRequests.length === 0
+            ? 'Belum ada permintaan reset password dari Sopir atau Warga.'
+            : 'Tidak ada permintaan reset password yang cocok dengan filter.'}
+        </p>
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border border-stone-200">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-stone-50 border-b border-stone-200 text-[11px] font-bold uppercase text-stone-500">
+                <th className="py-3 px-4">Pengguna</th>
+                <th className="py-3 px-4">Email</th>
+                <th className="py-3 px-4">Peran</th>
+                <th className="py-3 px-4">Keterangan</th>
+                <th className="py-3 px-4 text-center">Status</th>
+                <th className="py-3 px-4 text-center">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100">
+              {filteredResetRequests.map((req) => (
+                <tr key={req.id} className="hover:bg-amber-50/30">
+                  <td className="py-3 px-4 font-bold text-[#1E293B]">{req.user_name}</td>
+                  <td className="py-3 px-4 text-stone-600">{req.user_email}</td>
+                  <td className="py-3 px-4">
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-stone-100 text-stone-700">
+                      {req.user_role === 'DRIVER' ? 'Sopir Truk' : 'Warga'}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 text-stone-600">{req.notes || '-'}</td>
+                  <td className="py-3 px-4 text-center">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        req.status === 'Disetujui'
+                          ? 'bg-emerald-100 text-emerald-900'
+                          : req.status === 'Ditolak'
+                          ? 'bg-red-100 text-red-900'
+                          : 'bg-amber-100 text-amber-900'
+                      }`}
+                    >
+                      {req.status}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 text-center">
+                    {req.status === 'Menunggu' ? (
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={processingKey === `pw-${req.id}`}
+                          onClick={() => {
+                            setNewPasswordInput('');
+                            setCopiedPw(false);
+                            setResetTarget({
+                              mode: 'request',
+                              id: req.id,
+                              name: req.user_name,
+                              email: req.user_email,
+                              roleLabel: req.user_role === 'DRIVER' ? 'Sopir Truk' : 'Warga',
+                            });
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#064E3B] hover:bg-emerald-950 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          Setel Password
+                        </button>
+                        <button
+                          type="button"
+                          disabled={processingKey === `pw-${req.id}`}
+                          onClick={() =>
+                            setConfirmAction({
+                              title: 'Tolak Permintaan Reset Password?',
+                              description: `Permintaan reset password atas nama ${req.user_name} (${req.user_email}) akan ditolak.`,
+                              confirmLabel: 'Ya, Tolak Permintaan',
+                              tone: 'rose',
+                              onConfirm: async () => {
+                                setProcessingKey(`pw-${req.id}`);
+                                try {
+                                  await resolvePasswordResetRequest(req.id, 'Ditolak');
+                                } finally {
+                                  setProcessingKey(null);
+                                }
+                              },
+                            })
+                          }
+                          title="Tolak Permintaan"
+                          aria-label={`Tolak permintaan reset password ${req.user_name}`}
+                          className="p-1.5 rounded-lg text-rose-700 hover:bg-rose-100 cursor-pointer disabled:opacity-50"
+                        >
+                          <XCircle className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-stone-400">-</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+
+  const citizenAccountsCard = (
+    <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h3 className="text-base font-extrabold text-[#1E293B]">
+            Manajemen Akun Warga / Pengepul ({citizenAccounts.length})
+          </h3>
+          <p className="text-xs text-stone-500">
+            Daftar akun warga terdaftar beserta metode login, total setor, saldo aktif, dan reset password akun lokal
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={accountSearch}
+            onChange={(e) => setAccountSearch(e.target.value)}
+            placeholder="Cari nama atau email akun warga..."
+            className="w-full pl-10 pr-4 py-2 bg-[#FAFAF9] border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#10B981]"
+          />
+        </div>
+        <select
+          value={accountProviderFilter}
+          onChange={(e) => setAccountProviderFilter(e.target.value as 'ALL' | 'LOCAL' | 'GOOGLE')}
+          className="bg-[#FAFAF9] border border-stone-200 rounded-xl px-3 py-2 text-xs font-semibold text-stone-700"
+        >
+          <option value="ALL">Semua Metode Daftar</option>
+          <option value="LOCAL">Akun Email (Lokal)</option>
+          <option value="GOOGLE">Akun Google</option>
+        </select>
+      </div>
+
+      <div className="overflow-x-auto rounded-2xl border border-stone-200">
+        <table className="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr className="bg-stone-50 border-b border-stone-200 text-[11px] font-bold uppercase text-stone-500">
+              <th className="py-3 px-4">Warga</th>
+              <th className="py-3 px-4">Email</th>
+              <th className="py-3 px-4 text-center">Metode Daftar</th>
+              <th className="py-3 px-4 text-right">Setoran</th>
+              <th className="py-3 px-4 text-right">Total Berat</th>
+              <th className="py-3 px-4 text-right">Sudah Ditarik</th>
+              <th className="py-3 px-4 text-right">Saldo Aktif</th>
+              <th className="py-3 px-4 text-center">Status</th>
+              <th className="py-3 px-4 text-center">Aksi</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-stone-100">
+            {filteredCitizenAccounts.length === 0 ? (
+              <tr>
+                <td colSpan={9} className="py-8 text-center text-stone-400">
+                  {citizenAccounts.length === 0
+                    ? 'Belum ada akun warga yang terdaftar.'
+                    : 'Tidak ada akun warga yang cocok dengan pencarian.'}
+                </td>
+              </tr>
+            ) : (
+              filteredCitizenAccounts.map((acc) => {
+                const isInactive = acc.status === 'NONAKTIF';
+                return (
+                <tr key={acc.id} className="hover:bg-emerald-50/30">
+                  <td className="py-3 px-4 font-bold text-[#1E293B]">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-7 h-7 rounded-xl bg-[#064E3B] text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                        {acc.avatar}
+                      </span>
+                      <span>{acc.name}</span>
+                    </div>
+                  </td>
+                  <td className="py-3 px-4 text-stone-600">{acc.email}</td>
+                  <td className="py-3 px-4 text-center">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        acc.auth_provider === 'GOOGLE'
+                          ? 'bg-sky-100 text-sky-800'
+                          : 'bg-emerald-100 text-emerald-800'
+                      }`}
+                    >
+                      {acc.auth_provider === 'GOOGLE' ? 'Google' : 'Email'}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 text-right font-semibold">{acc.depositCount}x</td>
+                  <td className="py-3 px-4 text-right font-semibold">{acc.totalWeight.toFixed(1)} kg</td>
+                  <td className="py-3 px-4 text-right text-stone-600">
+                    Rp {acc.withdrawn.toLocaleString('id-ID')}
+                  </td>
+                  <td className="py-3 px-4 text-right font-extrabold text-[#064E3B]">
+                    Rp {acc.balance.toLocaleString('id-ID')}
+                  </td>
+                  <td className="py-3 px-4 text-center">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        isInactive
+                          ? 'bg-rose-100 text-rose-800'
+                          : 'bg-emerald-100 text-emerald-800'
+                      }`}
+                    >
+                      {acc.status || 'AKTIF'}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 text-center">
+                    <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
+                      {acc.auth_provider !== 'GOOGLE' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNewPasswordInput('');
+                            setCopiedPw(false);
+                            setResetTarget({
+                              mode: 'direct',
+                              id: acc.id,
+                              name: acc.name,
+                              email: acc.email,
+                              roleLabel: 'Warga',
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] border border-emerald-200 text-[11px] font-bold cursor-pointer"
+                        >
+                          <KeyRound className="w-3 h-3" />
+                          <span>Reset Password</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={processingKey === `user-${acc.id}`}
+                        onClick={() => {
+                          if (!isInactive) {
+                            setConfirmAction({
+                              title: `Nonaktifkan Akun ${acc.name}?`,
+                              description: `Warga dengan email ${acc.email} akan langsung keluar dari sesi aktif dan tidak dapat masuk hingga diaktifkan kembali.`,
+                              confirmLabel: 'Ya, Nonaktifkan',
+                              tone: 'rose',
+                              onConfirm: async () => {
+                                setProcessingKey(`user-${acc.id}`);
+                                try {
+                                  await toggleCitizenStatus(acc.id, 'NONAKTIF');
+                                } finally {
+                                  setProcessingKey(null);
+                                }
+                              },
+                            });
+                          } else {
+                            setProcessingKey(`user-${acc.id}`);
+                            void toggleCitizenStatus(acc.id, 'AKTIF').finally(() =>
+                              setProcessingKey(null)
+                            );
+                          }
+                        }}
+                        title={isInactive ? 'Aktifkan Akun Kembali' : 'Nonaktifkan Akun'}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
+                          isInactive
+                            ? 'bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] border-emerald-200'
+                            : 'bg-amber-50 hover:bg-amber-100 text-[#D97706] border-amber-200'
+                        }`}
+                      >
+                        <Power className="w-3 h-3" />
+                        <span>{isInactive ? 'Aktifkan' : 'Nonaktifkan'}</span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+
+  const confirmActionModal = confirmAction && (
+    <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+      <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border border-stone-200">
+        <div className="flex items-start gap-3">
+          <div
+            className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+              confirmAction.tone === 'rose'
+                ? 'bg-rose-50 text-rose-600'
+                : 'bg-emerald-50 text-[#064E3B]'
+            }`}
+          >
+            <AlertTriangle className="w-5 h-5" />
+          </div>
+          <div>
+            <h3 className="text-base font-extrabold text-[#1E293B]">{confirmAction.title}</h3>
+            <p className="text-xs text-stone-600 mt-1 leading-relaxed">
+              {confirmAction.description}
+            </p>
+          </div>
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            disabled={confirmBusy}
+            onClick={() => setConfirmAction(null)}
+            className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-600 cursor-pointer disabled:opacity-50"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            disabled={confirmBusy}
+            onClick={async () => {
+              setConfirmBusy(true);
+              try {
+                await confirmAction.onConfirm();
+                setConfirmAction(null);
+              } finally {
+                setConfirmBusy(false);
+              }
+            }}
+            className={`px-4 py-2 rounded-xl text-white text-xs font-bold cursor-pointer disabled:opacity-60 ${
+              confirmAction.tone === 'rose'
+                ? 'bg-rose-600 hover:bg-rose-700'
+                : 'bg-[#064E3B] hover:bg-emerald-950'
+            }`}
+          >
+            {confirmBusy ? 'Memproses...' : confirmAction.confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const resetPasswordModal = resetTarget && (
+    <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+      <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border border-stone-200">
+        <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+          <div>
+            <h3 className="text-base font-extrabold text-[#1E293B]">
+              Reset Password ({resetTarget.roleLabel})
+            </h3>
+            <p className="text-[11px] text-stone-500 truncate">
+              {resetTarget.name} • {resetTarget.email}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setResetTarget(null)}
+            aria-label="Tutup modal reset password"
+            className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleConfirmResetPassword} className="space-y-3 text-xs">
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="font-bold text-stone-700">
+                Password Baru (min 6 karakter)
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewPasswordInput(generateTempPassword());
+                  setCopiedPw(false);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-[#D97706] border border-amber-200 text-[10px] font-bold cursor-pointer"
+              >
+                <Wand2 className="w-3 h-3" />
+                <span>Buat Acak</span>
+              </button>
+            </div>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                autoFocus
+                required
+                minLength={6}
+                value={newPasswordInput}
+                onChange={(e) => {
+                  setNewPasswordInput(e.target.value);
+                  setCopiedPw(false);
+                }}
+                placeholder="Contoh: warga12345"
+                className="flex-1 bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-mono font-semibold"
+              />
+              <button
+                type="button"
+                disabled={!newPasswordInput}
+                onClick={() => void handleCopyPassword()}
+                title="Salin Password"
+                aria-label="Salin password sementara"
+                className="px-3 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 text-stone-700 font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+              >
+                {copiedPw ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                <span className="text-[11px]">{copiedPw ? 'Disalin' : 'Salin'}</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-stone-500 mt-1.5">
+              Salin lalu kirimkan password sementara ini ke pengguna agar bisa login dan langsung menggantinya.
+            </p>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setResetTarget(null)}
+              className="px-4 py-2 rounded-xl border border-stone-200 font-bold text-stone-600 cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={resettingPw}
+              className="px-4 py-2 rounded-xl bg-[#064E3B] hover:bg-emerald-950 text-white font-bold cursor-pointer disabled:opacity-60"
+            >
+              {resettingPw ? 'Menyimpan...' : 'Simpan Password Baru'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+
+  if (activeTab === 'resets') {
+    return (
+      <div className="space-y-6">
+        {resetRequestsCard}
+        {citizenAccountsCard}
+        {resetPasswordModal}
+        {confirmActionModal}
+      </div>
+    );
+  }
 
   if (activeTab === 'withdrawals') {
     return (
@@ -183,17 +862,37 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => updateWithdrawalStatus(w.id, 'Disetujui')}
+                              disabled={processingKey === `wd-${w.id}`}
+                              onClick={() =>
+                                runWithdrawalStatusChange(
+                                  w.id,
+                                  w.withdrawal_code,
+                                  w.citizen_name,
+                                  Number(w.amount_idr),
+                                  'Disetujui'
+                                )
+                              }
                               title="Setujui Penarikan"
-                              className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                              aria-label={`Setujui penarikan ${w.withdrawal_code}`}
+                              className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-100 cursor-pointer disabled:opacity-50"
                             >
                               <CheckCircle2 className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
-                              onClick={() => updateWithdrawalStatus(w.id, 'Ditolak')}
+                              disabled={processingKey === `wd-${w.id}`}
+                              onClick={() =>
+                                runWithdrawalStatusChange(
+                                  w.id,
+                                  w.withdrawal_code,
+                                  w.citizen_name,
+                                  Number(w.amount_idr),
+                                  'Ditolak'
+                                )
+                              }
                               title="Tolak Penarikan"
-                              className="p-1.5 rounded-lg text-rose-700 hover:bg-rose-100 cursor-pointer"
+                              aria-label={`Tolak penarikan ${w.withdrawal_code}`}
+                              className="p-1.5 rounded-lg text-rose-700 hover:bg-rose-100 cursor-pointer disabled:opacity-50"
                             >
                               <XCircle className="w-4 h-4" />
                             </button>
@@ -209,6 +908,7 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
             </div>
           )}
         </div>
+        {confirmActionModal}
       </div>
     );
   }
@@ -273,7 +973,7 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
             <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
               {summary.citizenBalances.map((c) => (
                 <div
-                  key={c.name}
+                  key={c.key}
                   className="p-3.5 rounded-2xl bg-[#FAFAF9] border border-stone-200/80 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
@@ -381,9 +1081,17 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
                       </td>
                       <td className="py-3 px-4 text-center">
                         <select
+                          disabled={processingKey === `dep-${dep.id}`}
                           value={dep.status}
-                          onChange={(e) => updateDepositStatus(dep.id, e.target.value)}
-                          className={`px-2 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
+                          onChange={(e) =>
+                            requestDepositStatusChange(
+                              dep.id,
+                              dep.deposit_code,
+                              dep.citizen_name,
+                              e.target.value
+                            )
+                          }
+                          className={`px-2 py-1 rounded-full text-[11px] font-bold border cursor-pointer disabled:opacity-50 ${
                             dep.status === 'Selesai' || dep.status === 'Terverifikasi'
                               ? 'bg-emerald-100 text-emerald-900 border-emerald-200'
                               : dep.status === 'Ditolak'
@@ -403,17 +1111,35 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
                             <>
                               <button
                                 type="button"
-                                onClick={() => updateDepositStatus(dep.id, 'Selesai')}
+                                disabled={processingKey === `dep-${dep.id}`}
+                                onClick={() =>
+                                  requestDepositStatusChange(
+                                    dep.id,
+                                    dep.deposit_code,
+                                    dep.citizen_name,
+                                    'Selesai'
+                                  )
+                                }
                                 title="Setujui & Selesaikan"
-                                className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                                aria-label={`Setujui setoran ${dep.deposit_code}`}
+                                className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-100 cursor-pointer disabled:opacity-50"
                               >
                                 <CheckCircle2 className="w-4 h-4" />
                               </button>
                               <button
                                 type="button"
-                                onClick={() => updateDepositStatus(dep.id, 'Ditolak')}
+                                disabled={processingKey === `dep-${dep.id}`}
+                                onClick={() =>
+                                  requestDepositStatusChange(
+                                    dep.id,
+                                    dep.deposit_code,
+                                    dep.citizen_name,
+                                    'Ditolak'
+                                  )
+                                }
                                 title="Tolak Setoran"
-                                className="p-1.5 rounded-lg text-rose-700 hover:bg-rose-100 cursor-pointer"
+                                aria-label={`Tolak setoran ${dep.deposit_code}`}
+                                className="p-1.5 rounded-lg text-rose-700 hover:bg-rose-100 cursor-pointer disabled:opacity-50"
                               >
                                 <XCircle className="w-4 h-4" />
                               </button>
@@ -432,77 +1158,9 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
         </div>
       </div>
 
-      {/* DAFTAR AKUN WARGA / PENGEPUL */}
-      <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-base font-extrabold text-[#1E293B]">
-              Manajemen Akun Warga / Pengepul ({citizenAccounts.length})
-            </h3>
-            <p className="text-xs text-stone-500">
-              Daftar seluruh akun warga terdaftar beserta metode login, total setor, penarikan, dan saldo aktif
-            </p>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto rounded-2xl border border-stone-200">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-stone-50 border-b border-stone-200 text-[11px] font-bold uppercase text-stone-500">
-                <th className="py-3 px-4">Warga</th>
-                <th className="py-3 px-4">Email</th>
-                <th className="py-3 px-4 text-center">Metode Daftar</th>
-                <th className="py-3 px-4 text-right">Setoran</th>
-                <th className="py-3 px-4 text-right">Total Berat</th>
-                <th className="py-3 px-4 text-right">Sudah Ditarik</th>
-                <th className="py-3 px-4 text-right">Saldo Aktif</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-100">
-              {citizenAccounts.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-8 text-center text-stone-400">
-                    Belum ada akun warga yang terdaftar.
-                  </td>
-                </tr>
-              ) : (
-                citizenAccounts.map((acc) => (
-                  <tr key={acc.id} className="hover:bg-emerald-50/30">
-                    <td className="py-3 px-4 font-bold text-[#1E293B]">
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-7 h-7 rounded-xl bg-[#064E3B] text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">
-                          {acc.avatar}
-                        </span>
-                        <span>{acc.name}</span>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-stone-600">{acc.email}</td>
-                    <td className="py-3 px-4 text-center">
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                          acc.auth_provider === 'GOOGLE'
-                            ? 'bg-sky-100 text-sky-800'
-                            : 'bg-emerald-100 text-emerald-800'
-                        }`}
-                      >
-                        {acc.auth_provider === 'GOOGLE' ? 'Google' : 'Email'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right font-semibold">{acc.depositCount}x</td>
-                    <td className="py-3 px-4 text-right font-semibold">{acc.totalWeight.toFixed(1)} kg</td>
-                    <td className="py-3 px-4 text-right text-stone-600">
-                      Rp {acc.withdrawn.toLocaleString('id-ID')}
-                    </td>
-                    <td className="py-3 px-4 text-right font-extrabold text-[#064E3B]">
-                      Rp {acc.balance.toLocaleString('id-ID')}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {/* MODAL RESET PASSWORD OLEH ADMIN */}
+      {resetPasswordModal}
+      {confirmActionModal}
     </div>
   );
 };

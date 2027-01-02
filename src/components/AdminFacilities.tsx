@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { MapPin, SlidersHorizontal, X, Plus, Pencil, Trash2, Clock, Compass, AlertTriangle } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import type { Facility, FacilityType } from '../types';
@@ -59,8 +59,22 @@ export const AdminFacilities: React.FC = () => {
     coords: '-6.8945, 110.6382',
   });
 
-  // Delete confirm
+  // Delete confirm & loading guards
   const [deleteTarget, setDeleteTarget] = useState<Facility | null>(null);
+  const [savingVolume, setSavingVolume] = useState(false);
+  const [savingLocation, setSavingLocation] = useState(false);
+  const [deletingFacility, setDeletingFacility] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setShowLocationModal(false);
+      setEditingVolume(null);
+      setDeleteTarget(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const openVolumeEditor = (fac: Facility) => {
     setEditingVolume(fac);
@@ -75,9 +89,14 @@ export const AdminFacilities: React.FC = () => {
 
   const handleSaveVolume = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingVolume) return;
-    const ok = await updateFacilityLoad(editingVolume.id, Number(loadTon), Number(recyclePct));
-    if (ok) setEditingVolume(null);
+    if (!editingVolume || savingVolume) return;
+    setSavingVolume(true);
+    try {
+      const ok = await updateFacilityLoad(editingVolume.id, Number(loadTon), Number(recyclePct));
+      if (ok) setEditingVolume(null);
+    } finally {
+      setSavingVolume(false);
+    }
   };
 
   const openNewLocationModal = () => {
@@ -123,7 +142,7 @@ export const AdminFacilities: React.FC = () => {
 
   const handleSaveLocation = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!locForm.name.trim() || !locForm.district.trim() || !locForm.address.trim()) return;
+    if (savingLocation || !locForm.name.trim() || !locForm.district.trim() || !locForm.address.trim()) return;
 
     const payload = {
       name: locForm.name.trim(),
@@ -138,17 +157,27 @@ export const AdminFacilities: React.FC = () => {
       coords: locForm.coords.trim(),
     };
 
-    const ok = editingLocation
-      ? await updateFacility(editingLocation.id, payload)
-      : await createFacility(payload);
+    setSavingLocation(true);
+    try {
+      const ok = editingLocation
+        ? await updateFacility(editingLocation.id, payload)
+        : await createFacility(payload);
 
-    if (ok) setShowLocationModal(false);
+      if (ok) setShowLocationModal(false);
+    } finally {
+      setSavingLocation(false);
+    }
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
-    await deleteFacility(deleteTarget.id);
-    setDeleteTarget(null);
+    if (!deleteTarget || deletingFacility) return;
+    setDeletingFacility(true);
+    try {
+      await deleteFacility(deleteTarget.id);
+      setDeleteTarget(null);
+    } finally {
+      setDeletingFacility(false);
+    }
   };
 
   const toggleWasteChip = (label: string) => {
@@ -247,6 +276,7 @@ export const AdminFacilities: React.FC = () => {
                     <button
                       onClick={() => openEditLocationModal(fac)}
                       title="Ubah Detail & Koordinat Peta"
+                      aria-label={`Ubah lokasi ${fac.name}`}
                       className="p-2 rounded-xl text-stone-500 hover:bg-emerald-50 hover:text-[#064E3B] cursor-pointer"
                     >
                       <Pencil className="w-4 h-4" />
@@ -254,6 +284,7 @@ export const AdminFacilities: React.FC = () => {
                     <button
                       onClick={() => setDeleteTarget(fac)}
                       title="Hapus Lokasi"
+                      aria-label={`Hapus lokasi ${fac.name}`}
                       className="p-2 rounded-xl text-stone-500 hover:bg-red-50 hover:text-red-600 cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -361,6 +392,7 @@ export const AdminFacilities: React.FC = () => {
               </div>
               <button
                 onClick={() => setShowLocationModal(false)}
+                aria-label="Tutup modal lokasi fasilitas"
                 className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -372,6 +404,7 @@ export const AdminFacilities: React.FC = () => {
                 <label className="block font-bold text-stone-700 mb-1">Nama Fasilitas / Lokasi</label>
                 <input
                   type="text"
+                  autoFocus
                   required
                   value={locForm.name}
                   onChange={(e) => setLocForm({ ...locForm, name: e.target.value })}
@@ -610,9 +643,14 @@ export const AdminFacilities: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#064E3B] hover:bg-emerald-950 text-white font-bold cursor-pointer"
+                  disabled={savingLocation}
+                  className="px-5 py-2.5 rounded-xl bg-[#064E3B] hover:bg-emerald-950 text-white font-bold cursor-pointer disabled:opacity-60"
                 >
-                  {editingLocation ? 'Simpan Perubahan Peta' : 'Tambah Lokasi'}
+                  {savingLocation
+                    ? 'Menyimpan...'
+                    : editingLocation
+                    ? 'Simpan Perubahan Peta'
+                    : 'Tambah Lokasi'}
                 </button>
               </div>
             </form>
@@ -633,6 +671,7 @@ export const AdminFacilities: React.FC = () => {
               </div>
               <button
                 onClick={() => setEditingVolume(null)}
+                aria-label="Tutup modal tonase fasilitas"
                 className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -646,6 +685,7 @@ export const AdminFacilities: React.FC = () => {
                 </label>
                 <input
                   type="number"
+                  autoFocus
                   step="0.01"
                   min="0"
                   required
@@ -711,9 +751,10 @@ export const AdminFacilities: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#064E3B] hover:bg-emerald-950 text-white font-bold cursor-pointer"
+                  disabled={savingVolume}
+                  className="px-5 py-2.5 rounded-xl bg-[#064E3B] hover:bg-emerald-950 text-white font-bold cursor-pointer disabled:opacity-60"
                 >
-                  Simpan Pembaruan
+                  {savingVolume ? 'Menyimpan...' : 'Simpan Pembaruan'}
                 </button>
               </div>
             </form>
@@ -732,15 +773,17 @@ export const AdminFacilities: React.FC = () => {
             <div className="flex justify-end space-x-2 pt-2">
               <button
                 onClick={() => setDeleteTarget(null)}
-                className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-600 cursor-pointer"
+                disabled={deletingFacility}
+                className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-600 cursor-pointer disabled:opacity-50"
               >
                 Batal
               </button>
               <button
                 onClick={handleConfirmDelete}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+                disabled={deletingFacility}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
               >
-                Ya, Hapus
+                {deletingFacility ? 'Menghapus...' : 'Ya, Hapus'}
               </button>
             </div>
           </div>

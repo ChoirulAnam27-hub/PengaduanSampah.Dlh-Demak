@@ -32,6 +32,17 @@ export const AdminWastePrices: React.FC = () => {
 
   // Confirm Delete
   const [deleteTarget, setDeleteTarget] = useState<WasteType | null>(null);
+  const [deletingWaste, setDeletingWaste] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setShowModal(false);
+      setDeleteTarget(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     const initial: Record<number, string> = {};
@@ -113,9 +124,14 @@ export const AdminWastePrices: React.FC = () => {
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
-    await deleteWasteType(deleteTarget.id);
-    setDeleteTarget(null);
+    if (!deleteTarget || deletingWaste) return;
+    setDeletingWaste(true);
+    try {
+      await deleteWasteType(deleteTarget.id);
+      setDeleteTarget(null);
+    } finally {
+      setDeletingWaste(false);
+    }
   };
 
   return (
@@ -186,6 +202,7 @@ export const AdminWastePrices: React.FC = () => {
                     type="button"
                     onClick={() => openEditModal(wt)}
                     title="Edit jenis sampah"
+                    aria-label={`Edit jenis sampah ${wt.name}`}
                     className="p-1.5 rounded-lg text-slate-400 hover:text-[#064E3B] hover:bg-emerald-50 transition cursor-pointer"
                   >
                     <Pencil className="w-4 h-4" />
@@ -194,6 +211,7 @@ export const AdminWastePrices: React.FC = () => {
                     type="button"
                     onClick={() => setDeleteTarget(wt)}
                     title="Hapus jenis sampah"
+                    aria-label={`Hapus jenis sampah ${wt.name}`}
                     className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -256,6 +274,7 @@ export const AdminWastePrices: React.FC = () => {
                     onClick={() => handleReset(wt.id, wt.price_per_kg)}
                     disabled={isSaving}
                     title="Reset ke harga awal"
+                    aria-label={`Reset harga ${wt.name}`}
                     className="p-2 rounded-xl border border-slate-200 text-slate-500 hover:text-slate-700 hover:bg-slate-50 transition cursor-pointer"
                   >
                     <RotateCcw className="w-4 h-4" />
@@ -283,6 +302,7 @@ export const AdminWastePrices: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
+                aria-label="Tutup modal jenis sampah"
                 className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -295,6 +315,7 @@ export const AdminWastePrices: React.FC = () => {
                   <label className="block font-bold text-stone-700 mb-1">Kode</label>
                   <input
                     type="text"
+                    autoFocus
                     required
                     maxLength={20}
                     value={form.code}
@@ -408,17 +429,19 @@ export const AdminWastePrices: React.FC = () => {
             <div className="flex justify-end space-x-2 pt-2">
               <button
                 type="button"
+                disabled={deletingWaste}
                 onClick={() => setDeleteTarget(null)}
-                className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-600 cursor-pointer"
+                className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-600 cursor-pointer disabled:opacity-50"
               >
                 Batal
               </button>
               <button
                 type="button"
+                disabled={deletingWaste}
                 onClick={handleConfirmDelete}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
               >
-                Ya, Hapus
+                {deletingWaste ? 'Menghapus...' : 'Ya, Hapus'}
               </button>
             </div>
           </div>

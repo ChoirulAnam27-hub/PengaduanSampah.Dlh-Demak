@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Crosshair, MapPin, Search, Loader2 } from 'lucide-react';
+import { Crosshair, MapPin, Search, Loader2, WifiOff } from 'lucide-react';
 
 interface FacilityPinPickerProps {
   coords: string;
@@ -192,6 +192,7 @@ export const FacilityPinPicker: React.FC<FacilityPinPickerProps> = ({
   const [locatingGps, setLocatingGps] = useState(false);
   const [results, setResults] = useState<NominatimItem[]>([]);
   const [helperMsg, setHelperMsg] = useState<string | null>(null);
+  const [tileOffline, setTileOffline] = useState(false);
 
   const initialPos = extractCoordsFromText(coords) || DEFAULT_CENTER;
 
@@ -204,10 +205,13 @@ export const FacilityPinPicker: React.FC<FacilityPinPickerProps> = ({
       zoomControl: true,
     });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const tiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap',
       maxZoom: 19,
     }).addTo(map);
+
+    tiles.on('tileerror', () => setTileOffline(true));
+    tiles.on('load', () => setTileOffline(false));
 
     const marker = L.marker(initialPos, {
       icon: buildPinMarkerIcon(),
@@ -441,6 +445,12 @@ export const FacilityPinPicker: React.FC<FacilityPinPickerProps> = ({
       {/* INTERACTIVE MAP */}
       <div className="relative isolate z-0 w-full h-52 rounded-xl overflow-hidden border border-stone-200 bg-stone-100">
         <div ref={containerRef} className="w-full h-full" />
+        {tileOffline && (
+          <div className="absolute top-2 right-2 z-[400] bg-amber-50/95 border border-amber-300 text-amber-900 rounded-lg px-2.5 py-1 shadow-xs flex items-center gap-1.5 text-[10px] font-bold">
+            <WifiOff className="w-3 h-3 text-[#D97706]" />
+            <span>Peta dasar offline — gunakan link Google Maps atau GPS.</span>
+          </div>
+        )}
       </div>
 
       {helperMsg && <p className="text-[11px] font-semibold text-[#064E3B]">{helperMsg}</p>}

@@ -1,5 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Navigation, Scale, Clock, AlertTriangle, ArrowRight, Radio, Camera, X } from 'lucide-react';
+import {
+  Check,
+  Navigation,
+  Scale,
+  Clock,
+  AlertTriangle,
+  ArrowRight,
+  Radio,
+  Camera,
+  X,
+  Image as ImageIcon,
+  Loader2,
+} from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import { GarbageTruckIllustration } from './EcoIllustrations';
 import { TRIP_STEPS } from './TripTimeline';
@@ -55,6 +67,9 @@ export const DriverWorkspace: React.FC = () => {
   const [weightKg, setWeightKg] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
   const [proofImage, setProofImage] = useState<string | null>(null);
+  const [submittingStep, setSubmittingStep] = useState(false);
+  const [submittingWeight, setSubmittingWeight] = useState(false);
+  const [previewProof, setPreviewProof] = useState<{ ticket: string; image: string } | null>(null);
 
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -82,6 +97,7 @@ export const DriverWorkspace: React.FC = () => {
     Boolean(selectedFacility) && selectedFacility!.current_load_ton >= selectedFacility!.capacity_ton;
 
   const handleSelectStep = async (step: number, title: string) => {
+    if (submittingStep) return;
     if (!activeDriver) {
       showToast('Tidak ada driver aktif yang tersedia.', 'error');
       return;
@@ -90,18 +106,23 @@ export const DriverWorkspace: React.FC = () => {
       showToast('Armada sedang dinonaktifkan oleh Admin DLH.', 'error');
       return;
     }
-    const ok = await updateActiveTrip({
-      driver_id: activeDriver.id,
-      current_step: step,
-      origin_location: originLocation,
-      destination,
-    });
-    if (ok) {
-      if (step === 4) {
-        showToast('Perjalanan selesai (Tahap 4) — akan ter-reset otomatis pukul 07:00 WIB.');
-      } else {
-        showToast(`Status perjalanan live diperbarui: ${title}`);
+    setSubmittingStep(true);
+    try {
+      const ok = await updateActiveTrip({
+        driver_id: activeDriver.id,
+        current_step: step,
+        origin_location: originLocation,
+        destination,
+      });
+      if (ok) {
+        if (step === 4) {
+          showToast('Perjalanan selesai (Tahap 4) — akan ter-reset otomatis pukul 07:00 WIB.');
+        } else {
+          showToast(`Status perjalanan live diperbarui: ${title}`);
+        }
       }
+    } finally {
+      setSubmittingStep(false);
     }
   };
 
@@ -112,6 +133,7 @@ export const DriverWorkspace: React.FC = () => {
 
   const handleSubmitWeight = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingWeight) return;
     if (!activeDriver) {
       showToast('Tidak ada driver aktif yang tersedia.', 'error');
       return;
@@ -125,22 +147,27 @@ export const DriverWorkspace: React.FC = () => {
       return;
     }
 
-    const ok = await createTransportation({
-      driver_id: activeDriver.id,
-      waste_type_id: Number(wasteTypeId),
-      weight_kg: Number(weightKg),
-      origin_location: originLocation,
-      destination,
-      transport_date: getTodayDateInput(),
-      status: 'Selesai',
-      notes: notes || 'Input cepat operasional driver lapangan',
-      proof_image: proofImage,
-    });
+    setSubmittingWeight(true);
+    try {
+      const ok = await createTransportation({
+        driver_id: activeDriver.id,
+        waste_type_id: Number(wasteTypeId),
+        weight_kg: Number(weightKg),
+        origin_location: originLocation,
+        destination,
+        transport_date: getTodayDateInput(),
+        status: 'Selesai',
+        notes: notes || 'Input cepat operasional driver lapangan',
+        proof_image: proofImage,
+      });
 
-    if (ok) {
-      setWeightKg('');
-      setNotes('');
-      setProofImage(null);
+      if (ok) {
+        setWeightKg('');
+        setNotes('');
+        setProofImage(null);
+      }
+    } finally {
+      setSubmittingWeight(false);
     }
   };
 
@@ -187,13 +214,28 @@ export const DriverWorkspace: React.FC = () => {
                 <p className="font-bold text-[#1E293B] leading-snug">
                   {t.origin_location} → {t.destination}
                 </p>
+                {t.notes && (
+                  <p className="text-[11px] text-stone-500 italic line-clamp-2">{t.notes}</p>
+                )}
                 <div className="flex items-center justify-between text-[11px] text-stone-500 pt-1 border-t border-stone-200/70">
                   <span>
                     {t.waste_type_name} • {t.transport_date}
                   </span>
-                  <span className="text-sm font-extrabold text-[#1E293B]">
-                    {Number(t.weight_kg).toLocaleString('id-ID')} kg
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {t.proof_image && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewProof({ ticket: t.ticket_code, image: t.proof_image! })}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 text-[#064E3B] border border-emerald-200 text-[10px] font-bold cursor-pointer"
+                      >
+                        <ImageIcon className="w-3 h-3" />
+                        <span>Bukti</span>
+                      </button>
+                    )}
+                    <span className="text-sm font-extrabold text-[#1E293B]">
+                      {Number(t.weight_kg).toLocaleString('id-ID')} kg
+                    </span>
+                  </div>
                 </div>
               </div>
             ))
@@ -210,13 +252,14 @@ export const DriverWorkspace: React.FC = () => {
                 <th className="py-3 px-4">Rute Pengangkutan</th>
                 <th className="py-3 px-4">Jenis Sampah</th>
                 <th className="py-3 px-4 text-right">Berat</th>
+                <th className="py-3 px-4 text-center">Bukti</th>
                 <th className="py-3 px-4 text-center">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
               {driverTrips.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-stone-400">
+                  <td colSpan={7} className="py-8 text-center text-stone-400">
                     Belum ada riwayat ritase hari ini.
                   </td>
                 </tr>
@@ -227,12 +270,32 @@ export const DriverWorkspace: React.FC = () => {
                     <td className="py-3 px-4 text-stone-600">
                       {t.transport_date} • {t.transport_time}
                     </td>
-                    <td className="py-3 px-4 font-semibold text-[#1E293B]">
-                      {t.origin_location} → {t.destination}
+                    <td className="py-3 px-4">
+                      <div className="font-semibold text-[#1E293B]">
+                        {t.origin_location} → {t.destination}
+                      </div>
+                      {t.notes && (
+                        <div className="text-[11px] text-stone-400 truncate max-w-xs">{t.notes}</div>
+                      )}
                     </td>
                     <td className="py-3 px-4">{t.waste_type_name}</td>
                     <td className="py-3 px-4 text-right font-extrabold text-[#1E293B]">
                       {Number(t.weight_kg).toLocaleString('id-ID')} kg
+                    </td>
+                    <td className="py-3 px-4 text-center">
+                      {t.proof_image ? (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewProof({ ticket: t.ticket_code, image: t.proof_image! })}
+                          title="Lihat Foto Bukti Timbangan"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] text-[11px] font-bold cursor-pointer"
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          <span>Lihat</span>
+                        </button>
+                      ) : (
+                        <span className="text-stone-400">-</span>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-center">
                       <span className="bg-emerald-100 text-emerald-900 px-2.5 py-0.5 rounded-full text-[11px] font-bold">
@@ -245,6 +308,30 @@ export const DriverWorkspace: React.FC = () => {
             </tbody>
           </table>
         </div>
+
+        {previewProof && (
+          <div className="fixed inset-0 bg-stone-900/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-lg w-full p-5 shadow-2xl space-y-4 border border-stone-200">
+              <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+                <h3 className="text-base font-extrabold text-[#1E293B]">
+                  Foto Bukti Timbangan — {previewProof.ticket}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setPreviewProof(null)}
+                  className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <img
+                src={previewProof.image}
+                alt={`Bukti ${previewProof.ticket}`}
+                className="w-full max-h-[65vh] object-contain rounded-2xl border border-stone-200 bg-stone-50"
+              />
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -334,7 +421,7 @@ export const DriverWorkspace: React.FC = () => {
             return (
               <button
                 key={item.step}
-                disabled={isDriverInactive}
+                disabled={isDriverInactive || submittingStep}
                 onClick={() => handleSelectStep(item.step, item.title)}
                 className={`group relative p-3.5 sm:p-4 rounded-2xl border text-left transition-all duration-200 active:scale-[0.98] ${
                   isDriverInactive ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:-translate-y-0.5'
@@ -407,18 +494,28 @@ export const DriverWorkspace: React.FC = () => {
         {!isDriverInactive && currentStep < 4 && (
           <button
             type="button"
+            disabled={submittingStep}
             onClick={() => {
               const target = TRIP_STEPS[currentStep] || TRIP_STEPS[0];
               void handleSelectStep(target.step, target.title);
             }}
-            className="sm:hidden w-full py-3.5 px-4 rounded-2xl bg-[#D97706] hover:bg-amber-600 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all cursor-pointer"
+            className="sm:hidden w-full py-3.5 px-4 rounded-2xl bg-[#D97706] hover:bg-amber-600 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all cursor-pointer disabled:opacity-60"
           >
-            <span>
-              {currentStep === 0
-                ? 'Mulai Perjalanan: Tahap 1 (Menuju Lokasi)'
-                : `Lanjut Tahap ${currentStep + 1}: ${TRIP_STEPS[currentStep]?.title}`}
-            </span>
-            <ArrowRight className="w-4 h-4" />
+            {submittingStep ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Memperbarui Status...</span>
+              </>
+            ) : (
+              <>
+                <span>
+                  {currentStep === 0
+                    ? 'Mulai Perjalanan: Tahap 1 (Menuju Lokasi)'
+                    : `Lanjut Tahap ${currentStep + 1}: ${TRIP_STEPS[currentStep]?.title}`}
+                </span>
+                <ArrowRight className="w-4 h-4" />
+              </>
+            )}
           </button>
         )}
       </div>
@@ -655,10 +752,17 @@ export const DriverWorkspace: React.FC = () => {
 
             <button
               type="submit"
-              disabled={isDriverInactive}
-              className="w-full py-3.5 bg-[#10B981] hover:bg-emerald-600 disabled:bg-stone-300 disabled:cursor-not-allowed text-white font-extrabold text-sm rounded-2xl shadow-md transition-colors cursor-pointer"
+              disabled={isDriverInactive || submittingWeight}
+              className="w-full py-3.5 bg-[#10B981] hover:bg-emerald-600 disabled:bg-stone-300 disabled:cursor-not-allowed text-white font-extrabold text-sm rounded-2xl shadow-md transition-colors cursor-pointer flex items-center justify-center gap-2"
             >
-              Simpan &amp; Kirim Tonase ke Pusat DLH
+              {submittingWeight ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Menyimpan Data Tonase...</span>
+                </>
+              ) : (
+                <span>Simpan &amp; Kirim Tonase ke Pusat DLH</span>
+              )}
             </button>
             </fieldset>
           </form>

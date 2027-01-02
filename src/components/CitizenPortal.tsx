@@ -15,6 +15,7 @@ import {
   Landmark,
   ArrowUpRight,
   ArrowDownLeft,
+  Search,
 } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import { EcoHeroPatternSVG, SortedBinsIllustration } from './EcoIllustrations';
@@ -35,10 +36,18 @@ export const CitizenPortal: React.FC = () => {
   const [withdrawMethod, setWithdrawMethod] = useState<'TUNAI' | 'TRANSFER'>('TUNAI');
   const [withdrawAccount, setWithdrawAccount] = useState<string>('');
   const [withdrawNotes, setWithdrawNotes] = useState<string>('');
+  const [isDepositing, setIsDepositing] = useState(false);
   const [isWithdrawing, setIsWithdrawing] = useState(false);
   const [mobileMapView, setMobileMapView] = useState<'map' | 'list'>('map');
   const [eduFilter, setEduFilter] = useState<'ALL' | 'ORG' | 'ANORG' | 'B3'>('ALL');
   const [mutationFilter, setMutationFilter] = useState<'ALL' | 'WITHDRAW' | 'DEPOSIT'>('ALL');
+  const [mutationSearch, setMutationSearch] = useState('');
+
+  useEffect(() => {
+    if (currentUser?.role === 'CITIZEN' && currentUser.name) {
+      setCitizenName(currentUser.name);
+    }
+  }, [currentUser]);
 
   useEffect(() => {
     if (!wasteCategory && wasteTypes.length > 0) {
@@ -63,8 +72,12 @@ export const CitizenPortal: React.FC = () => {
   }, [weightKg, selectedWasteType]);
 
   const citizenSummary = useMemo(() => {
-    const myDeposits = deposits.filter(
-      (d) => d.citizen_name.toLowerCase() === citizenName.trim().toLowerCase()
+    const isCitizenUser = currentUser?.role === 'CITIZEN' && Boolean(currentUser?.id);
+    const myDeposits = deposits.filter((d) =>
+      isCitizenUser
+        ? d.user_id === currentUser!.id ||
+          (!d.user_id && d.citizen_name.toLowerCase() === citizenName.trim().toLowerCase())
+        : d.citizen_name.toLowerCase() === citizenName.trim().toLowerCase()
     );
     const activeDeposits = myDeposits.filter((d) => d.status !== 'Ditolak');
     const grossTotalBalance = activeDeposits.reduce((s, d) => s + Number(d.estimated_value_idr), 0);
@@ -73,10 +86,16 @@ export const CitizenPortal: React.FC = () => {
       .reduce((s, d) => s + Number(d.estimated_value_idr), 0);
     const pendingBalance = grossTotalBalance - grossVerifiedBalance;
     const totalWeight = activeDeposits.reduce((s, d) => s + Number(d.weight_kg), 0);
-    const approvedWithdrawn = withdrawals
+    const myWithdrawals = withdrawals.filter((w) =>
+      isCitizenUser
+        ? w.user_id === currentUser!.id ||
+          (!w.user_id && w.citizen_name.toLowerCase() === citizenName.trim().toLowerCase())
+        : w.citizen_name.toLowerCase() === citizenName.trim().toLowerCase()
+    );
+    const approvedWithdrawn = myWithdrawals
       .filter((w) => w.status === 'Disetujui')
       .reduce((s, w) => s + Number(w.amount_idr), 0);
-    const pendingWithdrawn = withdrawals
+    const pendingWithdrawn = myWithdrawals
       .filter((w) => w.status === 'Menunggu')
       .reduce((s, w) => s + Number(w.amount_idr), 0);
     const withdrawnTotal = approvedWithdrawn + pendingWithdrawn;
@@ -95,7 +114,7 @@ export const CitizenPortal: React.FC = () => {
       totalWeight: totalWeight.toFixed(1),
       count: activeDeposits.length,
     };
-  }, [deposits, withdrawals, citizenName]);
+  }, [deposits, withdrawals, citizenName, currentUser]);
 
   const handleWithdrawSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -134,23 +153,29 @@ export const CitizenPortal: React.FC = () => {
 
   const handleDepositSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isDepositing) return;
     if (!citizenName.trim() || !weightKg || Number(weightKg) <= 0) {
       showToast('Lengkapi nama penyetor dan berat sampah (kg)!', 'error');
       return;
     }
 
-    const ok = await createDeposit({
-      citizen_name: citizenName.trim(),
-      facility_id: Number(facilityId),
-      waste_category: wasteCategory,
-      weight_kg: Number(weightKg),
-      estimated_value_idr: estimatedValue,
-      notes,
-    });
+    setIsDepositing(true);
+    try {
+      const ok = await createDeposit({
+        citizen_name: citizenName.trim(),
+        facility_id: Number(facilityId),
+        waste_category: wasteCategory,
+        weight_kg: Number(weightKg),
+        estimated_value_idr: estimatedValue,
+        notes,
+      });
 
-    if (ok) {
-      setWeightKg('');
-      setNotes('');
+      if (ok) {
+        setWeightKg('');
+        setNotes('');
+      }
+    } finally {
+      setIsDepositing(false);
     }
   };
 
@@ -237,9 +262,14 @@ export const CitizenPortal: React.FC = () => {
                 <input
                   type="text"
                   required
+                  readOnly={currentUser?.role === 'CITIZEN'}
                   value={citizenName}
                   onChange={(e) => setCitizenName(e.target.value)}
-                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-3 font-semibold text-[#1E293B]"
+                  className={`w-full border border-stone-200 rounded-xl px-3.5 py-3 font-semibold ${
+                    currentUser?.role === 'CITIZEN'
+                      ? 'bg-stone-100 text-stone-600 cursor-not-allowed'
+                      : 'bg-[#FAFAF9] text-[#1E293B]'
+                  }`}
                 />
               </div>
 
@@ -350,9 +380,10 @@ export const CitizenPortal: React.FC = () => {
 
             <button
               type="submit"
-              className="w-full py-3.5 bg-[#D97706] hover:bg-amber-600 text-white font-extrabold text-sm rounded-2xl shadow-md active:scale-[0.98] transition-all cursor-pointer"
+              disabled={isDepositing}
+              className="w-full py-3.5 bg-[#D97706] hover:bg-amber-600 disabled:opacity-60 text-white font-extrabold text-sm rounded-2xl shadow-md active:scale-[0.98] transition-all cursor-pointer"
             >
-              Simpan Setoran Sampah
+              {isDepositing ? 'Menyimpan Setoran...' : 'Simpan Setoran Sampah'}
             </button>
           </form>
         </div>
@@ -381,7 +412,15 @@ export const CitizenPortal: React.FC = () => {
                     <span className="text-xs font-extrabold text-[#10B981]">
                       + Rp {Number(dep.estimated_value_idr).toLocaleString('id-ID')}
                     </span>
-                    <span className="text-[10px] font-bold bg-emerald-100 text-emerald-900 px-2.5 py-0.5 rounded-full">
+                    <span
+                      className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                        dep.status === 'Ditolak'
+                          ? 'bg-red-100 text-red-900'
+                          : dep.status === 'Tercatat'
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-emerald-100 text-emerald-900'
+                      }`}
+                    >
                       {dep.status}
                     </span>
                   </div>
@@ -399,8 +438,29 @@ export const CitizenPortal: React.FC = () => {
     const quickAmounts = [10000, 25000, 50000];
     const draftWithdrawNum = Math.max(0, Number(withdrawAmount) || 0);
     const remainingAfterWithdraw = Math.max(0, citizenSummary.availableBalance - draftWithdrawNum);
-    const visibleWithdrawals = mutationFilter === 'DEPOSIT' ? [] : withdrawals;
-    const visibleDeposits = mutationFilter === 'WITHDRAW' ? [] : deposits;
+    const mq = mutationSearch.trim().toLowerCase();
+    const visibleWithdrawals =
+      mutationFilter === 'DEPOSIT'
+        ? []
+        : withdrawals.filter(
+            (w) =>
+              !mq ||
+              w.withdrawal_code.toLowerCase().includes(mq) ||
+              (w.facility_name || '').toLowerCase().includes(mq) ||
+              w.method.toLowerCase().includes(mq) ||
+              w.status.toLowerCase().includes(mq)
+          );
+    const visibleDeposits =
+      mutationFilter === 'WITHDRAW'
+        ? []
+        : deposits.filter(
+            (d) =>
+              !mq ||
+              d.deposit_code.toLowerCase().includes(mq) ||
+              (d.facility_name || '').toLowerCase().includes(mq) ||
+              d.waste_category.toLowerCase().includes(mq) ||
+              d.status.toLowerCase().includes(mq)
+          );
 
     return (
       <div className="space-y-5 sm:space-y-6">
@@ -712,6 +772,17 @@ export const CitizenPortal: React.FC = () => {
                   {tab.label}
                 </button>
               ))}
+            </div>
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={mutationSearch}
+                onChange={(e) => setMutationSearch(e.target.value)}
+                placeholder="Cari kode, fasilitas, atau kategori..."
+                className="w-full pl-8 pr-3 py-2 bg-[#FAFAF9] border border-stone-200 rounded-xl text-[11px] font-medium focus:outline-none focus:border-[#10B981]"
+              />
             </div>
 
             {visibleWithdrawals.length === 0 && visibleDeposits.length === 0 ? (

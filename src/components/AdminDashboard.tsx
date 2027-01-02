@@ -34,17 +34,28 @@ function toLocalDateKey(date: Date): string {
 }
 
 export const AdminDashboard: React.FC = () => {
-  const { drivers, facilities, transportations, deposits, activeTrips, setActiveMenu } = useSimpah();
+  const { drivers, facilities, transportations, deposits, withdrawals, activeTrips, setActiveMenu } = useSimpah();
   const [chartMode, setChartMode] = useState<'area' | 'bar'>('area');
   const [chartRange, setChartRange] = useState<'1d' | '7d' | '30d' | 'all'>('all');
 
   const kpi = useMemo(() => {
+    const validatedRows = transportations.filter((t) => t.status !== 'Menunggu Validasi');
+    const pendingRows = transportations.filter((t) => t.status === 'Menunggu Validasi');
     const totalKg = transportations.reduce((sum, t) => sum + Number(t.weight_kg), 0);
+    const validatedKg = validatedRows.reduce((sum, t) => sum + Number(t.weight_kg), 0);
+    const pendingKg = pendingRows.reduce((sum, t) => sum + Number(t.weight_kg), 0);
     const activeDrivers = drivers.filter((d) => d.status === 'AKTIF').length;
     const tpaCandisari = facilities.find((f) => f.type === 'TPA') || facilities[0];
     const tpaPct = tpaCandisari
       ? Math.round((tpaCandisari.current_load_ton / tpaCandisari.capacity_ton) * 100)
       : 0;
+    const alertFacilities = facilities
+      .map((f) => ({
+        ...f,
+        pct: f.capacity_ton > 0 ? Math.round((f.current_load_ton / f.capacity_ton) * 100) : 0,
+      }))
+      .filter((f) => f.pct >= 75)
+      .sort((a, b) => b.pct - a.pct);
     const tps3rList = facilities.filter((f) => f.type !== 'TPA');
     const avgRecycle =
       tps3rList.length > 0
@@ -53,10 +64,19 @@ export const AdminDashboard: React.FC = () => {
             tps3rList.length
           ).toFixed(1)
         : '0.0';
+    const approvedWithdrawn = withdrawals
+      .filter((w) => w.status === 'Disetujui')
+      .reduce((s, w) => s + Number(w.amount_idr), 0);
+    const grossCitizenBalance = deposits
+      .filter((d) => d.status !== 'Ditolak')
+      .reduce((s, d) => s + Number(d.estimated_value_idr), 0);
 
     return {
       totalKg,
       totalTons: (totalKg / 1000).toFixed(2),
+      validatedTons: (validatedKg / 1000).toFixed(2),
+      pendingCount: pendingRows.length,
+      pendingTons: (pendingKg / 1000).toFixed(2),
       totalRitase: transportations.length,
       activeDrivers,
       totalDrivers: drivers.length,
@@ -64,13 +84,12 @@ export const AdminDashboard: React.FC = () => {
       tpaLoad: tpaCandisari?.current_load_ton || 0,
       tpaCap: tpaCandisari?.capacity_ton || 150,
       tpaPct,
+      alertFacilities,
       avgRecycle,
-      citizenBalance: deposits
-        .filter((d) => d.status !== 'Ditolak')
-        .reduce((s, d) => s + Number(d.estimated_value_idr), 0),
+      citizenBalance: Math.max(0, grossCitizenBalance - approvedWithdrawn),
       citizenCount: deposits.length,
     };
-  }, [transportations, drivers, facilities, deposits]);
+  }, [transportations, drivers, facilities, deposits, withdrawals]);
 
   const { filteredTripsCount, trendData } = useMemo(() => {
     const now = new Date();
@@ -224,11 +243,16 @@ export const AdminDashboard: React.FC = () => {
             <span className="text-xs font-bold text-stone-500">Ton</span>
           </div>
           <div className="mt-2.5 flex items-center text-xs font-semibold text-[#10B981]">
-            <ArrowUpRight className="w-4 h-4 mr-1" />
+            <ArrowUpRight className="w-4 h-4 mr-1 shrink-0" />
             <span>
               {kpi.totalKg.toLocaleString('id-ID')} kg ({kpi.totalRitase} ritase)
             </span>
           </div>
+          {kpi.pendingCount > 0 && (
+            <p className="mt-1 text-[11px] font-semibold text-[#D97706]">
+              Tervalidasi: {kpi.validatedTons} T • Menunggu validasi: {kpi.pendingTons} T ({kpi.pendingCount})
+            </p>
+          )}
         </div>
 
         <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-xs hover:shadow-md transition-shadow">
@@ -297,6 +321,36 @@ export const AdminDashboard: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* FACILITY CAPACITY ALERT SUMMARY (WASPADA / KRITIS / OVERLOAD) */}
+      {kpi.alertFacilities.length > 0 && (
+        <div className="bg-amber-50/80 border border-amber-200 rounded-2xl px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-extrabold text-amber-950">
+              Peringatan Okupansi Fasilitas ({kpi.alertFacilities.length}):
+            </span>
+            {kpi.alertFacilities.map((f) => (
+              <span
+                key={f.id}
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                  f.pct > 100 || f.pct >= 90
+                    ? 'bg-red-100 text-red-900 border-red-200'
+                    : 'bg-amber-100 text-amber-900 border-amber-300'
+                }`}
+              >
+                {f.name} ({f.pct}%)
+              </span>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveMenu('facilities')}
+            className="text-xs font-extrabold text-[#064E3B] hover:underline shrink-0 self-start sm:self-auto cursor-pointer"
+          >
+            Kelola Kapasitas →
+          </button>
+        </div>
+      )}
 
       {/* LIVE ARMADA TRACKING (TEMPORARY ACTIVE TRIPS) */}
       <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs space-y-4">
@@ -427,8 +481,21 @@ export const AdminDashboard: React.FC = () => {
 
           <div className="h-72 w-full">
             {trendData.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-xs text-stone-400">
-                Belum ada data pengangkutan untuk ditampilkan pada grafik.
+              <div className="h-full rounded-2xl border border-dashed border-stone-200 bg-[#FAFAF9] flex flex-col items-center justify-center text-center px-4 gap-3">
+                <p className="text-xs font-semibold text-stone-500">
+                  {chartRange === '1d'
+                    ? 'Belum ada ritase pengangkutan yang masuk hari ini.'
+                    : 'Belum ada data pengangkutan pada rentang waktu yang dipilih.'}
+                </p>
+                {chartRange !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setChartRange('all')}
+                    className="px-3.5 py-1.5 rounded-xl bg-[#064E3B] hover:bg-emerald-950 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    Tampilkan Semua Riwayat
+                  </button>
+                )}
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">

@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import mysql, { type Pool, type ResultSetHeader, type RowDataPacket } from 'mysql2/promise';
+import mysql, { type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from 'mysql2/promise';
 import bcrypt from 'bcryptjs';
 
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
@@ -25,6 +25,31 @@ async function ensureColumnExists(
   );
   if (cols.length === 0) {
     await pool.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`);
+  }
+}
+
+async function ensureForeignKeyExists(
+  table: string,
+  constraintName: string,
+  ddlClause: string,
+  upgradeFromCascade = false
+): Promise<void> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT rc.CONSTRAINT_NAME, rc.DELETE_RULE
+     FROM information_schema.REFERENTIAL_CONSTRAINTS rc
+     WHERE rc.CONSTRAINT_SCHEMA = ?
+       AND rc.TABLE_NAME = ?
+       AND rc.CONSTRAINT_NAME = ?
+     LIMIT 1`,
+    [DB_NAME, table, constraintName]
+  );
+  if (rows.length > 0 && upgradeFromCascade && rows[0].DELETE_RULE === 'CASCADE') {
+    await pool.query(`ALTER TABLE \`${table}\` DROP FOREIGN KEY \`${constraintName}\``);
+    await pool.query(`ALTER TABLE \`${table}\` ADD CONSTRAINT \`${constraintName}\` ${ddlClause}`);
+    return;
+  }
+  if (rows.length === 0) {
+    await pool.query(`ALTER TABLE \`${table}\` ADD CONSTRAINT \`${constraintName}\` ${ddlClause}`);
   }
 }
 
@@ -59,6 +84,8 @@ export async function initDatabase(): Promise<Pool> {
       password_hash VARCHAR(255) NOT NULL DEFAULT '',
       auth_provider ENUM('LOCAL', 'GOOGLE') NOT NULL DEFAULT 'LOCAL',
       role ENUM('ADMIN', 'DRIVER', 'CITIZEN') NOT NULL,
+      status ENUM('AKTIF', 'NONAKTIF') NOT NULL DEFAULT 'AKTIF',
+      token_version INT NOT NULL DEFAULT 1,
       avatar VARCHAR(16) NOT NULL
     ) ENGINE=InnoDB;
   `);
@@ -77,13 +104,6 @@ export async function initDatabase(): Promise<Pool> {
     ) ENGINE=InnoDB;
   `);
 
-  // Safe migrations if tables already existed from earlier step
-  await ensureColumnExists('users', 'password_hash', "VARCHAR(255) NOT NULL DEFAULT ''");
-  await ensureColumnExists('users', 'auth_provider', "ENUM('LOCAL', 'GOOGLE') NOT NULL DEFAULT 'LOCAL'");
-  await ensureColumnExists('drivers', 'user_id', 'INT NULL');
-  await ensureColumnExists('deposits', 'user_id', 'INT NULL');
-  await ensureColumnExists('transportations', 'proof_image', 'MEDIUMTEXT NULL');
-
   await pool.query(`
     CREATE TABLE IF NOT EXISTS audit_logs (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -94,6 +114,21 @@ export async function initDatabase(): Promise<Pool> {
       target VARCHAR(150) NOT NULL,
       detail TEXT NOT NULL,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB;
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS password_reset_requests (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      user_name VARCHAR(150) NOT NULL,
+      user_email VARCHAR(150) NOT NULL,
+      user_role ENUM('DRIVER', 'CITIZEN') NOT NULL,
+      notes VARCHAR(300) NOT NULL DEFAULT '',
+      status ENUM('Menunggu', 'Disetujui', 'Ditolak') NOT NULL DEFAULT 'Menunggu',
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      resolved_at TIMESTAMP NULL,
+      CONSTRAINT fk_reset_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB;
   `);
 
@@ -142,6 +177,7 @@ export async function initDatabase(): Promise<Pool> {
       ticket_code VARCHAR(50) NOT NULL UNIQUE,
       driver_id INT NOT NULL,
       waste_type_id INT NOT NULL,
+      facility_id INT NULL,
       weight_kg DOUBLE NOT NULL,
       origin_location VARCHAR(200) NOT NULL,
       destination VARCHAR(200) NOT NULL,
@@ -149,7 +185,7 @@ export async function initDatabase(): Promise<Pool> {
       transport_time VARCHAR(30) NOT NULL DEFAULT '08:00 WIB',
       status VARCHAR(50) NOT NULL DEFAULT 'Terverifikasi',
       notes TEXT NOT NULL,
-      CONSTRAINT fk_transport_driver FOREIGN KEY (driver_id) REFERENCES drivers(id) ON DELETE CASCADE,
+      CONSTRAINT fk_transport_driver FOREIGN KEY (driver_id) REFERENCES drivers(id) ON DELETE RESTRICT,
       CONSTRAINT fk_transport_waste FOREIGN KEY (waste_type_id) REFERENCES waste_types(id) ON DELETE RESTRICT
     ) ENGINE=InnoDB;
   `);
@@ -158,15 +194,17 @@ export async function initDatabase(): Promise<Pool> {
     CREATE TABLE IF NOT EXISTS deposits (
       id INT AUTO_INCREMENT PRIMARY KEY,
       deposit_code VARCHAR(50) NOT NULL UNIQUE,
+      user_id INT NULL,
       citizen_name VARCHAR(150) NOT NULL,
       facility_id INT NOT NULL,
+      waste_type_id INT NULL,
       waste_category VARCHAR(150) NOT NULL,
       weight_kg DOUBLE NOT NULL,
       estimated_value_idr INT NOT NULL,
       deposit_date VARCHAR(20) NOT NULL,
       status VARCHAR(50) NOT NULL DEFAULT 'Tercatat',
       notes TEXT NOT NULL,
-      CONSTRAINT fk_deposit_facility FOREIGN KEY (facility_id) REFERENCES facilities(id) ON DELETE CASCADE
+      CONSTRAINT fk_deposit_facility FOREIGN KEY (facility_id) REFERENCES facilities(id) ON DELETE RESTRICT
     ) ENGINE=InnoDB;
   `);
 
@@ -184,9 +222,94 @@ export async function initDatabase(): Promise<Pool> {
       notes TEXT NOT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       CONSTRAINT fk_withdrawal_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
-      CONSTRAINT fk_withdrawal_facility FOREIGN KEY (facility_id) REFERENCES facilities(id) ON DELETE CASCADE
+      CONSTRAINT fk_withdrawal_facility FOREIGN KEY (facility_id) REFERENCES facilities(id) ON DELETE RESTRICT
     ) ENGINE=InnoDB;
   `);
+
+  // Safe column & foreign key migrations (run after all CREATE TABLE statements)
+  await ensureColumnExists('users', 'password_hash', "VARCHAR(255) NOT NULL DEFAULT ''");
+  await ensureColumnExists('users', 'auth_provider', "ENUM('LOCAL', 'GOOGLE') NOT NULL DEFAULT 'LOCAL'");
+  await ensureColumnExists('users', 'status', "ENUM('AKTIF', 'NONAKTIF') NOT NULL DEFAULT 'AKTIF'");
+  await ensureColumnExists('users', 'token_version', 'INT NOT NULL DEFAULT 1');
+  await ensureColumnExists('drivers', 'user_id', 'INT NULL');
+  await ensureColumnExists('deposits', 'user_id', 'INT NULL');
+  await ensureColumnExists('deposits', 'waste_type_id', 'INT NULL');
+  await ensureColumnExists('transportations', 'facility_id', 'INT NULL');
+  await ensureColumnExists('transportations', 'proof_image', 'MEDIUMTEXT NULL');
+
+  // Clean up any orphaned nullable FKs & backfill relational IDs before adding explicit constraints
+  await pool.query(`
+    UPDATE transportations t
+    LEFT JOIN facilities f ON t.facility_id = f.id
+    SET t.facility_id = NULL
+    WHERE t.facility_id IS NOT NULL AND f.id IS NULL
+  `);
+  await pool.query(`
+    UPDATE transportations t
+    JOIN facilities f ON LOWER(TRIM(t.destination)) = LOWER(TRIM(f.name))
+    SET t.facility_id = f.id
+    WHERE t.facility_id IS NULL
+  `);
+  await pool.query(`
+    UPDATE deposits d
+    LEFT JOIN users u ON d.user_id = u.id
+    SET d.user_id = NULL
+    WHERE d.user_id IS NOT NULL AND u.id IS NULL
+  `);
+  await pool.query(`
+    UPDATE deposits d
+    JOIN users u ON u.role = 'CITIZEN' AND LOWER(TRIM(d.citizen_name)) = LOWER(TRIM(u.name))
+    SET d.user_id = u.id
+    WHERE d.user_id IS NULL
+  `);
+  await pool.query(`
+    UPDATE deposits d
+    LEFT JOIN waste_types wt ON d.waste_type_id = wt.id
+    SET d.waste_type_id = NULL
+    WHERE d.waste_type_id IS NOT NULL AND wt.id IS NULL
+  `);
+  await pool.query(`
+    UPDATE deposits d
+    JOIN waste_types wt
+      ON LOWER(TRIM(d.waste_category)) = LOWER(TRIM(wt.name))
+      OR LOWER(TRIM(d.waste_category)) = LOWER(TRIM(wt.label))
+    SET d.waste_type_id = wt.id
+    WHERE d.waste_type_id IS NULL
+  `);
+
+  await ensureForeignKeyExists(
+    'transportations',
+    'fk_transport_facility',
+    'FOREIGN KEY (`facility_id`) REFERENCES `facilities`(`id`) ON DELETE SET NULL'
+  );
+  await ensureForeignKeyExists(
+    'deposits',
+    'fk_deposit_user',
+    'FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE SET NULL'
+  );
+  await ensureForeignKeyExists(
+    'deposits',
+    'fk_deposit_waste_type',
+    'FOREIGN KEY (`waste_type_id`) REFERENCES `waste_types`(`id`) ON DELETE SET NULL'
+  );
+  await ensureForeignKeyExists(
+    'transportations',
+    'fk_transport_driver',
+    'FOREIGN KEY (`driver_id`) REFERENCES `drivers`(`id`) ON DELETE RESTRICT',
+    true
+  );
+  await ensureForeignKeyExists(
+    'deposits',
+    'fk_deposit_facility',
+    'FOREIGN KEY (`facility_id`) REFERENCES `facilities`(`id`) ON DELETE RESTRICT',
+    true
+  );
+  await ensureForeignKeyExists(
+    'withdrawals',
+    'fk_withdrawal_facility',
+    'FOREIGN KEY (`facility_id`) REFERENCES `facilities`(`id`) ON DELETE RESTRICT',
+    true
+  );
 
   const [rows] = await pool.query<RowDataPacket[]>('SELECT COUNT(*) as count FROM users');
   if (Number(rows[0]?.count || 0) === 0) {
@@ -323,38 +446,38 @@ async function seedDatabase(): Promise<void> {
   );
 
   await pool.query(
-    `INSERT INTO transportations (ticket_code, driver_id, waste_type_id, weight_kg, origin_location, destination, transport_date, transport_time, status, notes)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
-            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
-            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
-            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
-            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
-            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
-            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
-            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO transportations (ticket_code, driver_id, waste_type_id, facility_id, weight_kg, origin_location, destination, transport_date, transport_time, status, notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      'RIT-2026-001', 1, 1, 3450, 'Pasar Bintoro, Demak Kota', 'TPA Candisari Mranggen', '2026-12-16', '08:15 WIB', 'Terverifikasi', 'Muatan pasar pagi',
-      'RIT-2026-002', 2, 2, 2150, 'Kawasan Industri Sayung', 'TPS 3R Terpadu Sayung Berseri', '2026-12-16', '09:30 WIB', 'Terverifikasi', 'Plastik kemasan & kardus',
-      'RIT-2026-003', 3, 3, 480, 'RSUD Sunan Kalijaga Demak', 'TPA Candisari Mranggen', '2026-12-15', '14:10 WIB', 'Terverifikasi', 'Limbah B3 tersegel',
-      'RIT-2026-004', 1, 1, 4120, 'Perumahan Demak Indah, Demak Kota', 'TPA Candisari Mranggen', '2026-12-15', '11:20 WIB', 'Terverifikasi', 'Sampah rumah tangga',
-      'RIT-2026-005', 4, 4, 5200, 'Pasar Karanganyar, Demak', 'TPA Candisari Mranggen', '2026-12-14', '10:05 WIB', 'Menunggu Validasi', 'Menunggu verifikasi struk',
-      'RIT-2026-006', 2, 2, 1890, 'Kec. Mranggen Zona Timur', 'TPS 3R Bintoro Demak Kota', '2026-12-14', '13:45 WIB', 'Terverifikasi', 'Anorganik terpilah',
-      'RIT-2026-007', 1, 1, 3780, 'Alun-Alun & Pasar Bintoro', 'TPA Candisari Mranggen', '2026-12-13', '08:40 WIB', 'Terverifikasi', 'Rutin harian',
-      'RIT-2026-008', 4, 2, 2640, 'Kec. Wedung Pesisir', 'TPS 3R Pesisir Wedung', '2026-12-12', '10:15 WIB', 'Selesai', 'Botol plastik & kardus',
+      'RIT-2026-001', 1, 1, 1, 3450, 'Pasar Bintoro, Demak Kota', 'TPA Candisari Mranggen', '2026-12-16', '08:15 WIB', 'Terverifikasi', 'Muatan pasar pagi',
+      'RIT-2026-002', 2, 2, 3, 2150, 'Kawasan Industri Sayung', 'TPS 3R Terpadu Sayung Berseri', '2026-12-16', '09:30 WIB', 'Terverifikasi', 'Plastik kemasan & kardus',
+      'RIT-2026-003', 3, 3, 1, 480, 'RSUD Sunan Kalijaga Demak', 'TPA Candisari Mranggen', '2026-12-15', '14:10 WIB', 'Terverifikasi', 'Limbah B3 tersegel',
+      'RIT-2026-004', 1, 1, 1, 4120, 'Perumahan Demak Indah, Demak Kota', 'TPA Candisari Mranggen', '2026-12-15', '11:20 WIB', 'Terverifikasi', 'Sampah rumah tangga',
+      'RIT-2026-005', 4, 4, 1, 5200, 'Pasar Karanganyar, Demak', 'TPA Candisari Mranggen', '2026-12-14', '10:05 WIB', 'Menunggu Validasi', 'Menunggu verifikasi struk',
+      'RIT-2026-006', 2, 2, 2, 1890, 'Kec. Mranggen Zona Timur', 'TPS 3R Bintoro Demak Kota', '2026-12-14', '13:45 WIB', 'Terverifikasi', 'Anorganik terpilah',
+      'RIT-2026-007', 1, 1, 1, 3780, 'Alun-Alun & Pasar Bintoro', 'TPA Candisari Mranggen', '2026-12-13', '08:40 WIB', 'Terverifikasi', 'Rutin harian',
+      'RIT-2026-008', 4, 2, 5, 2640, 'Kec. Wedung Pesisir', 'TPS 3R Pesisir Wedung', '2026-12-12', '10:15 WIB', 'Selesai', 'Botol plastik & kardus',
     ]
   );
 
   await pool.query(
-    `INSERT INTO deposits (deposit_code, citizen_name, facility_id, waste_category, weight_kg, estimated_value_idr, deposit_date, status, notes)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?),
-            (?, ?, ?, ?, ?, ?, ?, ?, ?),
-            (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO deposits (deposit_code, user_id, citizen_name, facility_id, waste_type_id, waste_category, weight_kg, estimated_value_idr, deposit_date, status, notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      'STR-2026-091', 'Hj. Siti Aminah', 2, 'Plastik PET & Kardus', 18.5, 51800, '2026-12-15', 'Tercatat', 'Botol bersih tanpa tutup',
-      'STR-2026-092', 'Ahmad Fauzan', 4, 'Logam & Kaleng', 9.0, 37800, '2026-12-14', 'Selesai', 'Kaleng minuman & besi ringan',
-      'STR-2026-093', 'Ibu Nurul Hidayah', 3, 'Organik Terpilah', 24.0, 12000, '2026-12-13', 'Selesai', 'Bahan kompos rumah tangga',
+      'STR-2026-091', 7, 'Hj. Siti Aminah', 2, 2, 'Plastik PET & Kardus', 18.5, 51800, '2026-12-15', 'Tercatat', 'Botol bersih tanpa tutup',
+      'STR-2026-092', null, 'Ahmad Fauzan', 4, null, 'Logam & Kaleng', 9.0, 37800, '2026-12-14', 'Selesai', 'Kaleng minuman & besi ringan',
+      'STR-2026-093', null, 'Ibu Nurul Hidayah', 3, 1, 'Organik Terpilah', 24.0, 12000, '2026-12-13', 'Selesai', 'Bahan kompos rumah tangga',
     ]
   );
 }
 
-export type { ResultSetHeader, RowDataPacket };
+export type { PoolConnection, ResultSetHeader, RowDataPacket };

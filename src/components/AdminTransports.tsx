@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Plus,
   Search,
@@ -10,6 +10,8 @@ import {
   UserCheck,
   Power,
   Image as ImageIcon,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import type { Driver, DriverStatus, Transportation } from '../types';
@@ -30,6 +32,7 @@ export const AdminTransports: React.FC = () => {
     facilities,
     transportations,
     activeTrips,
+    passwordResetRequests,
     createTransportation,
     updateTransportation,
     deleteTransportation,
@@ -58,10 +61,29 @@ export const AdminTransports: React.FC = () => {
     notes: '',
   });
 
-  // Delete Confirmation
+  // Delete Confirmation & Status Toggle Confirmation
   const [deleteTarget, setDeleteTarget] = useState<{ type: 'transport' | 'driver'; id: number; label: string } | null>(
     null
   );
+  const [deactivateTarget, setDeactivateTarget] = useState<Driver | null>(null);
+  const [togglingDriverId, setTogglingDriverId] = useState<number | null>(null);
+  const [savingTransport, setSavingTransport] = useState(false);
+  const [savingDriver, setSavingDriver] = useState(false);
+  const [deletingItem, setDeletingItem] = useState(false);
+  const [showDriverPw, setShowDriverPw] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setShowTransportModal(false);
+      setShowDriverModal(false);
+      setPreviewProof(null);
+      setDeactivateTarget(null);
+      setDeleteTarget(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const [previewProof, setPreviewProof] = useState<{ ticket: string; image: string } | null>(null);
 
   // Driver Modal
@@ -141,11 +163,17 @@ export const AdminTransports: React.FC = () => {
       notes: transportForm.notes,
     };
 
-    const ok = editingTransport
-      ? await updateTransportation(editingTransport.id, payload)
-      : await createTransportation(payload);
+    if (savingTransport) return;
+    setSavingTransport(true);
+    try {
+      const ok = editingTransport
+        ? await updateTransportation(editingTransport.id, payload)
+        : await createTransportation(payload);
 
-    if (ok) setShowTransportModal(false);
+      if (ok) setShowTransportModal(false);
+    } finally {
+      setSavingTransport(false);
+    }
   };
 
   const openNewDriverModal = () => {
@@ -180,22 +208,32 @@ export const AdminTransports: React.FC = () => {
 
   const handleSaveDriver = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!driverForm.name.trim() || !driverForm.vehicle_number.trim()) return;
+    if (savingDriver || !driverForm.name.trim() || !driverForm.vehicle_number.trim()) return;
     if (!editingDriver && (!driverForm.email.trim() || driverForm.password.length < 6)) return;
-    const ok = editingDriver
-      ? await updateDriver(editingDriver.id, driverForm)
-      : await createDriver(driverForm);
-    if (ok) setShowDriverModal(false);
+    setSavingDriver(true);
+    try {
+      const ok = editingDriver
+        ? await updateDriver(editingDriver.id, driverForm)
+        : await createDriver(driverForm);
+      if (ok) setShowDriverModal(false);
+    } finally {
+      setSavingDriver(false);
+    }
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
-    if (deleteTarget.type === 'transport') {
-      await deleteTransportation(deleteTarget.id);
-    } else {
-      await deleteDriver(deleteTarget.id);
+    if (!deleteTarget || deletingItem) return;
+    setDeletingItem(true);
+    try {
+      if (deleteTarget.type === 'transport') {
+        await deleteTransportation(deleteTarget.id);
+      } else {
+        await deleteDriver(deleteTarget.id);
+      }
+      setDeleteTarget(null);
+    } finally {
+      setDeletingItem(false);
     }
-    setDeleteTarget(null);
   };
 
   return (
@@ -220,6 +258,21 @@ export const AdminTransports: React.FC = () => {
           >
             <UserCheck className="w-4 h-4" />
             <span>Master Driver &amp; Armada ({drivers.length})</span>
+            {passwordResetRequests.filter(
+              (r) => r.status === 'Menunggu' && r.user_role === 'DRIVER'
+            ).length > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                  tab === 'drivers' ? 'bg-white text-[#D97706]' : 'bg-amber-500 text-white'
+                }`}
+              >
+                {
+                  passwordResetRequests.filter(
+                    (r) => r.status === 'Menunggu' && r.user_role === 'DRIVER'
+                  ).length
+                }
+              </span>
+            )}
           </button>
         </div>
 
@@ -388,6 +441,7 @@ export const AdminTransports: React.FC = () => {
                                 setPreviewProof({ ticket: item.ticket_code, image: item.proof_image! })
                               }
                               title="Lihat Foto Bukti Timbangan"
+                              aria-label={`Lihat foto bukti ${item.ticket_code}`}
                               className="p-1.5 rounded-lg text-emerald-700 bg-emerald-50 hover:bg-emerald-100 cursor-pointer"
                             >
                               <ImageIcon className="w-4 h-4" />
@@ -396,6 +450,7 @@ export const AdminTransports: React.FC = () => {
                           <button
                             onClick={() => openEditTransportModal(item)}
                             title="Edit Data"
+                            aria-label={`Edit data pengangkutan ${item.ticket_code}`}
                             className="p-1.5 rounded-lg text-stone-600 hover:bg-emerald-100 hover:text-[#064E3B] cursor-pointer"
                           >
                             <Pencil className="w-4 h-4" />
@@ -409,6 +464,7 @@ export const AdminTransports: React.FC = () => {
                               })
                             }
                             title="Hapus Data"
+                            aria-label={`Hapus data pengangkutan ${item.ticket_code}`}
                             className="p-1.5 rounded-lg text-stone-600 hover:bg-red-100 hover:text-red-700 cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -433,7 +489,11 @@ export const AdminTransports: React.FC = () => {
               Belum ada data master driver.
             </div>
           ) : (
-            drivers.map((d) => (
+            drivers.map((d) => {
+              const hasResetReq = passwordResetRequests.some(
+                (r) => r.status === 'Menunggu' && r.user_id === d.user_id
+              );
+              return (
               <div
                 key={d.id}
                 className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-xs flex flex-col justify-between space-y-4"
@@ -441,15 +501,27 @@ export const AdminTransports: React.FC = () => {
                 <div className="space-y-3">
                   <div className="flex items-start justify-between">
                     <div>
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                          d.status === 'AKTIF'
-                            ? 'bg-emerald-100 text-emerald-900'
-                            : 'bg-stone-200 text-stone-600'
-                        }`}
-                      >
-                        {d.status}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                            d.status === 'AKTIF'
+                              ? 'bg-emerald-100 text-emerald-900'
+                              : 'bg-stone-200 text-stone-600'
+                          }`}
+                        >
+                          {d.status}
+                        </span>
+                        {hasResetReq && (
+                          <button
+                            type="button"
+                            onClick={() => openEditDriverModal(d)}
+                            title="Klik untuk menyetel password baru driver ini"
+                            className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-200 cursor-pointer transition-colors"
+                          >
+                            Minta Reset Password
+                          </button>
+                        )}
+                      </div>
                       <h3 className="text-base font-extrabold text-[#1E293B] mt-2">{d.name}</h3>
                       <p className="text-xs font-semibold text-[#064E3B]">{d.vehicle_number}</p>
                     </div>
@@ -457,6 +529,7 @@ export const AdminTransports: React.FC = () => {
                       <button
                         onClick={() => openEditDriverModal(d)}
                         title="Edit Driver"
+                        aria-label={`Edit driver ${d.name}`}
                         className="p-1.5 rounded-lg text-stone-500 hover:bg-stone-100 cursor-pointer"
                       >
                         <Pencil className="w-4 h-4" />
@@ -470,6 +543,7 @@ export const AdminTransports: React.FC = () => {
                           })
                         }
                         title="Hapus Driver"
+                        aria-label={`Hapus driver ${d.name}`}
                         className="p-1.5 rounded-lg text-stone-500 hover:bg-red-50 hover:text-red-600 cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -500,18 +574,37 @@ export const AdminTransports: React.FC = () => {
                 </div>
 
                 <button
-                  onClick={() => toggleDriverStatus(d.id, d.status === 'AKTIF' ? 'NONAKTIF' : 'AKTIF')}
-                  className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center space-x-2 border transition-colors cursor-pointer ${
+                  disabled={togglingDriverId === d.id}
+                  onClick={async () => {
+                    if (d.status === 'AKTIF') {
+                      setDeactivateTarget(d);
+                      return;
+                    }
+                    setTogglingDriverId(d.id);
+                    try {
+                      await toggleDriverStatus(d.id, 'AKTIF');
+                    } finally {
+                      setTogglingDriverId(null);
+                    }
+                  }}
+                  className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center space-x-2 border transition-colors cursor-pointer disabled:opacity-50 ${
                     d.status === 'AKTIF'
                       ? 'bg-amber-50 hover:bg-amber-100 text-[#D97706] border-amber-200'
                       : 'bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] border-emerald-200'
                   }`}
                 >
                   <Power className="w-3.5 h-3.5" />
-                  <span>{d.status === 'AKTIF' ? 'Nonaktifkan Armada' : 'Aktifkan Kembali'}</span>
+                  <span>
+                    {togglingDriverId === d.id
+                      ? 'Memproses...'
+                      : d.status === 'AKTIF'
+                      ? 'Nonaktifkan Armada'
+                      : 'Aktifkan Kembali'}
+                  </span>
                 </button>
               </div>
-            ))
+            );
+            })
           )}
         </div>
       )}
@@ -531,6 +624,7 @@ export const AdminTransports: React.FC = () => {
               </div>
               <button
                 onClick={() => setShowTransportModal(false)}
+                aria-label="Tutup modal pengangkutan"
                 className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -542,6 +636,7 @@ export const AdminTransports: React.FC = () => {
                 <div>
                   <label className="block font-bold text-stone-700 mb-1">Driver &amp; Armada</label>
                   <select
+                    autoFocus
                     value={transportForm.driver_id}
                     onChange={(e) => setTransportForm({ ...transportForm, driver_id: e.target.value })}
                     className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
@@ -666,9 +761,14 @@ export const AdminTransports: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#10B981] hover:bg-emerald-600 text-white font-bold shadow-xs cursor-pointer"
+                  disabled={savingTransport}
+                  className="px-5 py-2.5 rounded-xl bg-[#10B981] hover:bg-emerald-600 text-white font-bold shadow-xs cursor-pointer disabled:opacity-60"
                 >
-                  {editingTransport ? 'Simpan Perubahan' : 'Simpan Data'}
+                  {savingTransport
+                    ? 'Menyimpan...'
+                    : editingTransport
+                    ? 'Simpan Perubahan'
+                    : 'Simpan Data'}
                 </button>
               </div>
             </form>
@@ -686,6 +786,7 @@ export const AdminTransports: React.FC = () => {
               </h3>
               <button
                 onClick={() => setShowDriverModal(false)}
+                aria-label="Tutup modal driver"
                 className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -697,6 +798,7 @@ export const AdminTransports: React.FC = () => {
                 <label className="block font-bold text-stone-700 mb-1">Nama Lengkap Driver</label>
                 <input
                   type="text"
+                  autoFocus
                   required
                   value={driverForm.name}
                   onChange={(e) => setDriverForm({ ...driverForm, name: e.target.value })}
@@ -720,15 +822,25 @@ export const AdminTransports: React.FC = () => {
                   <label className="block font-bold text-stone-700 mb-1">
                     {editingDriver ? 'Password Baru (Opsional)' : 'Password Login'}
                   </label>
-                  <input
-                    type="password"
-                    required={!editingDriver}
-                    minLength={6}
-                    value={driverForm.password}
-                    onChange={(e) => setDriverForm({ ...driverForm, password: e.target.value })}
-                    placeholder={editingDriver ? 'Kosongkan jika tetap' : 'Min 6 karakter'}
-                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showDriverPw ? 'text' : 'password'}
+                      required={!editingDriver}
+                      minLength={6}
+                      value={driverForm.password}
+                      onChange={(e) => setDriverForm({ ...driverForm, password: e.target.value })}
+                      placeholder={editingDriver ? 'Kosongkan jika tetap' : 'Min 6 karakter'}
+                      className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 pr-9 font-semibold"
+                    />
+                    <button
+                      type="button"
+                      aria-label={showDriverPw ? 'Sembunyikan password driver' : 'Tampilkan password driver'}
+                      onClick={() => setShowDriverPw((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                    >
+                      {showDriverPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -786,9 +898,10 @@ export const AdminTransports: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#064E3B] hover:bg-emerald-950 text-white font-bold cursor-pointer"
+                  disabled={savingDriver}
+                  className="px-5 py-2.5 rounded-xl bg-[#064E3B] hover:bg-emerald-950 text-white font-bold cursor-pointer disabled:opacity-60"
                 >
-                  Simpan Driver
+                  {savingDriver ? 'Menyimpan...' : 'Simpan Driver'}
                 </button>
               </div>
             </form>
@@ -806,6 +919,7 @@ export const AdminTransports: React.FC = () => {
               </h3>
               <button
                 onClick={() => setPreviewProof(null)}
+                aria-label="Tutup pratinjau foto bukti"
                 className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -816,6 +930,45 @@ export const AdminTransports: React.FC = () => {
               alt={`Bukti ${previewProof.ticket}`}
               className="w-full max-h-[65vh] object-contain rounded-2xl border border-stone-200 bg-stone-50"
             />
+          </div>
+        </div>
+      )}
+
+      {deactivateTarget && (
+        <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border border-stone-200">
+            <h3 className="text-base font-extrabold text-[#1E293B]">Nonaktifkan Armada Driver?</h3>
+            <p className="text-xs text-stone-600 leading-relaxed">
+              Armada <b>{deactivateTarget.name} ({deactivateTarget.vehicle_number})</b> akan dinonaktifkan sementara.
+              Status perjalanan aktifnya akan dihentikan dan driver tidak dapat mengirim laporan hingga diaktifkan kembali.
+            </p>
+            <div className="flex justify-end space-x-2 pt-2">
+              <button
+                type="button"
+                disabled={togglingDriverId === deactivateTarget.id}
+                onClick={() => setDeactivateTarget(null)}
+                className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-600 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={togglingDriverId === deactivateTarget.id}
+                onClick={async () => {
+                  const targetId = deactivateTarget.id;
+                  setTogglingDriverId(targetId);
+                  try {
+                    await toggleDriverStatus(targetId, 'NONAKTIF');
+                    setDeactivateTarget(null);
+                  } finally {
+                    setTogglingDriverId(null);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-[#D97706] hover:bg-amber-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+              >
+                {togglingDriverId === deactivateTarget.id ? 'Menonaktifkan...' : 'Ya, Nonaktifkan'}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -831,15 +984,17 @@ export const AdminTransports: React.FC = () => {
             <div className="flex justify-end space-x-2 pt-2">
               <button
                 onClick={() => setDeleteTarget(null)}
-                className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-600 cursor-pointer"
+                disabled={deletingItem}
+                className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-600 cursor-pointer disabled:opacity-50"
               >
                 Batal
               </button>
               <button
                 onClick={handleConfirmDelete}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+                disabled={deletingItem}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
               >
-                Ya, Hapus
+                {deletingItem ? 'Menghapus...' : 'Ya, Hapus'}
               </button>
             </div>
           </div>

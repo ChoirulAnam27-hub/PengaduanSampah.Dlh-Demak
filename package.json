@@ -9,6 +9,7 @@
     "dev:server": "tsx watch server/index.ts",
     "build": "tsc -b && vite build",
     "start": "tsx server/index.ts",
+    "test": "node --env-file=.env --import tsx --test server/backend.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

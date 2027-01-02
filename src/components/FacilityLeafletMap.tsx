@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { WifiOff } from 'lucide-react';
 import type { Facility } from '../types';
 
 interface FacilityLeafletMapProps {
@@ -71,6 +72,7 @@ export const FacilityLeafletMap: React.FC<FacilityLeafletMapProps> = ({
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
   const markersRef = useRef<Map<number, L.Marker>>(new Map());
   const hasFittedBoundsRef = useRef(false);
+  const [tileOffline, setTileOffline] = useState(false);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -81,10 +83,13 @@ export const FacilityLeafletMap: React.FC<FacilityLeafletMapProps> = ({
       zoomControl: true,
     });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const tiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 19,
     }).addTo(map);
+
+    tiles.on('tileerror', () => setTileOffline(true));
+    tiles.on('load', () => setTileOffline(false));
 
     const group = L.layerGroup().addTo(map);
     mapRef.current = map;
@@ -185,6 +190,12 @@ export const FacilityLeafletMap: React.FC<FacilityLeafletMapProps> = ({
   return (
     <div className="relative isolate z-0 overflow-hidden w-full flex-1 min-h-[340px] sm:min-h-[420px] bg-stone-100">
       <div ref={containerRef} className="absolute inset-0 z-0" />
+      {tileOffline && (
+        <div className="absolute top-3 right-3 z-[400] max-w-xs bg-amber-50/95 backdrop-blur-xs border border-amber-300 text-amber-900 rounded-xl px-3 py-1.5 shadow-sm flex items-center gap-2 text-[11px] font-bold">
+          <WifiOff className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+          <span>Peta dasar offline — pin lokasi tetap dapat diklik.</span>
+        </div>
+      )}
       <div className="absolute bottom-3 left-3 z-[400] bg-white/95 backdrop-blur-xs border border-stone-200 rounded-xl px-3 py-2 shadow-sm flex flex-wrap items-center gap-3 text-[10px] font-bold text-stone-700">
         <span className="inline-flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-[#10B981]" /> Aman

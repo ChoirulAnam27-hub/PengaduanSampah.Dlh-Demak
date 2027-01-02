@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Lock, Mail, User, LogIn, UserPlus, Leaf, AlertCircle } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Lock, Mail, User, LogIn, UserPlus, Leaf, AlertCircle, KeyRound, CheckCircle2, X, ShieldAlert, Copy, Check, Eye, EyeOff } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import { EcoLogoSVG, GarbageTruckIllustration, EcoHeroPatternSVG } from './EcoIllustrations';
 
@@ -31,14 +31,54 @@ declare global {
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
 
 export const AuthScreen: React.FC = () => {
-  const { login, registerCitizen, loginWithGoogle } = useSimpah();
+  const { login, registerCitizen, loginWithGoogle, requestPasswordReset } = useSimpah();
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+
+  // Forgot password modal (Driver & Citizen only)
+  const [showForgotModal, setShowForgotModal] = useState(false);
+
+  useEffect(() => {
+    if (!showForgotModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowForgotModal(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showForgotModal]);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotNotes, setForgotNotes] = useState('');
+  const [forgotSubmitting, setForgotSubmitting] = useState(false);
+  const [forgotError, setForgotError] = useState<string | null>(null);
+  const [forgotSuccess, setForgotSuccess] = useState<string | null>(null);
+  const [copiedForgotMsg, setCopiedForgotMsg] = useState(false);
+
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setForgotError(null);
+    setForgotSuccess(null);
+    setForgotSubmitting(true);
+    try {
+      const res = await requestPasswordReset(forgotEmail, forgotNotes);
+      if (!res.ok) {
+        setForgotError(res.error || 'Gagal mengirim permintaan reset password.');
+      } else {
+        setForgotSuccess(
+          res.message ||
+            'Permintaan reset password terkirim ke Admin DLH. Silakan hubungi Admin untuk mendapatkan password baru.'
+        );
+        setForgotNotes('');
+      }
+    } finally {
+      setForgotSubmitting(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -221,18 +261,42 @@ export const AuthScreen: React.FC = () => {
             </div>
 
             <div>
-              <label className="block font-bold text-stone-700 mb-1.5">Password</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block font-bold text-stone-700">Password</label>
+                {mode === 'login' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotEmail(email);
+                      setForgotError(null);
+                      setForgotSuccess(null);
+                      setShowForgotModal(true);
+                    }}
+                    className="text-[11px] font-bold text-[#064E3B] hover:text-[#10B981] hover:underline cursor-pointer"
+                  >
+                    Lupa Password?
+                  </button>
+                )}
+              </div>
               <div className="relative">
                 <Lock className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   required
                   minLength={6}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Minimal 6 karakter"
-                  className="w-full pl-10 pr-4 py-3 bg-[#FAFAF9] border border-stone-200 rounded-xl font-semibold focus:outline-none focus:border-[#10B981]"
+                  className="w-full pl-10 pr-10 py-3 bg-[#FAFAF9] border border-stone-200 rounded-xl font-semibold focus:outline-none focus:border-[#10B981]"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-700 cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
 
@@ -292,6 +356,145 @@ export const AuthScreen: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* MODAL LUPA PASSWORD (SOPIR & WARGA) */}
+      {showForgotModal && (
+        <div
+          onClick={() => setShowForgotModal(false)}
+          className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-stone-200"
+          >
+            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-[#064E3B] flex items-center justify-center shrink-0">
+                  <KeyRound className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-[#1E293B]">
+                    Bantuan Lupa Password
+                  </h3>
+                  <p className="text-[11px] text-stone-500">
+                    Khusus akun Sopir Armada &amp; Warga / Pengepul
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowForgotModal(false)}
+                aria-label="Tutup bantuan lupa password"
+                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-950 space-y-1 leading-relaxed">
+              <p className="font-extrabold flex items-center gap-1.5">
+                <ShieldAlert className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+                Alur Reset Password Aman (Tanpa OTP Email):
+              </p>
+              <p>
+                1. Ajukan permintaan reset di bawah ini atau hubungi langsung <b>Admin DLH Kab. Demak</b>.
+              </p>
+              <p>
+                2. Jika sebelumnya mendaftar lewat <b>Google</b>, tidak perlu password—cukup klik tombol{' '}
+                <b>Daftar / Masuk dengan Akun Google</b>.
+              </p>
+              <p className="text-amber-800 font-semibold">
+                * Akun Admin DLH tidak dapat direset melalui formulir ini.
+              </p>
+            </div>
+
+            {forgotError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-semibold flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                <span>{forgotError}</span>
+              </div>
+            )}
+
+            {forgotSuccess && (
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold space-y-2">
+                <div className="flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#10B981]" />
+                  <span>{forgotSuccess}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const text = `Halo Admin DLH Kab. Demak, saya sudah mengajukan reset password SIMPAH untuk akun ${forgotEmail}. Mohon bantuannya untuk penyetelan password sementara.`;
+                    try {
+                      await navigator.clipboard.writeText(text);
+                      setCopiedForgotMsg(true);
+                      setTimeout(() => setCopiedForgotMsg(false), 2500);
+                    } catch {
+                      // ignore clipboard error
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-[#064E3B] hover:bg-emerald-100/60 text-[11px] font-bold cursor-pointer"
+                >
+                  {copiedForgotMsg ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>
+                    {copiedForgotMsg ? 'Pesan disalin! Kirim ke Admin DLH' : 'Salin Pesan Konfirmasi ke Admin'}
+                  </span>
+                </button>
+              </div>
+            )}
+
+            <form onSubmit={handleForgotSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">
+                  Email Terdaftar (Sopir / Warga)
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    autoFocus
+                    required
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="nama@email.com"
+                    className="w-full pl-10 pr-4 py-2.5 bg-[#FAFAF9] border border-stone-200 rounded-xl font-semibold focus:outline-none focus:border-[#10B981]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">
+                  Keterangan / No. HP Verifikasi (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={forgotNotes}
+                  onChange={(e) => setForgotNotes(e.target.value)}
+                  placeholder="Contoh: 0812xxxx / Armada H 8129 FB"
+                  className="w-full px-3.5 py-2.5 bg-[#FAFAF9] border border-stone-200 rounded-xl font-medium focus:outline-none focus:border-[#10B981]"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowForgotModal(false)}
+                  className="px-4 py-2.5 rounded-xl border border-stone-200 font-bold text-stone-600 cursor-pointer"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="submit"
+                  disabled={forgotSubmitting}
+                  className="px-4 py-2.5 rounded-xl bg-[#064E3B] hover:bg-emerald-950 text-white font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {forgotSubmitting ? 'Mengirim...' : 'Kirim Permintaan ke Admin'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
