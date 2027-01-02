@@ -23,13 +23,20 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
-import { EcoHeroPatternSVG, GarbageTruckIllustration } from './EcoIllustrations';
+import { EcoHeroPatternSVG, AdminDashboardIllustration } from './EcoIllustrations';
 import { TripMiniTimeline } from './TripTimeline';
+
+function toLocalDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 export const AdminDashboard: React.FC = () => {
   const { drivers, facilities, transportations, deposits, activeTrips, setActiveMenu } = useSimpah();
   const [chartMode, setChartMode] = useState<'area' | 'bar'>('area');
-  const [chartRange, setChartRange] = useState<'7d' | '30d' | 'all'>('all');
+  const [chartRange, setChartRange] = useState<'1d' | '7d' | '30d' | 'all'>('all');
 
   const kpi = useMemo(() => {
     const totalKg = transportations.reduce((sum, t) => sum + Number(t.weight_kg), 0);
@@ -65,22 +72,48 @@ export const AdminDashboard: React.FC = () => {
     };
   }, [transportations, drivers, facilities, deposits]);
 
-  const trendData = useMemo(() => {
+  const { filteredTripsCount, trendData } = useMemo(() => {
+    const now = new Date();
+    const todayKey = toLocalDateKey(now);
+
+    if (chartRange === '1d') {
+      const todayRows = [...transportations]
+        .filter((t) => t.transport_date === todayKey)
+        .sort((a, b) => a.id - b.id);
+      return {
+        filteredTripsCount: todayRows.length,
+        trendData: todayRows.map((t) => {
+          const tons = Number((Number(t.weight_kg) / 1000).toFixed(2));
+          const organik = t.waste_type_code === 'ORG' ? tons : 0;
+          const anorganik = t.waste_type_code === 'ANORG' ? tons : 0;
+          const b3 = t.waste_type_code !== 'ORG' && t.waste_type_code !== 'ANORG' ? tons : 0;
+          const shortTime = String(t.transport_time || '').replace(/\s*WIB/i, '').trim();
+          const shortCode = String(t.ticket_code || `#${t.id}`).slice(-3);
+          return {
+            tanggal: shortTime ? `${shortTime} (${shortCode})` : t.ticket_code,
+            organik,
+            anorganik,
+            b3,
+            total: tons,
+          };
+        }),
+      };
+    }
+
     const grouped: Record<
       string,
       { tanggal: string; organik: number; anorganik: number; b3: number }
     > = {};
 
-    const now = new Date();
     const cutoff =
       chartRange === 'all'
         ? null
-        : new Date(now.getTime() - (chartRange === '7d' ? 7 : 30) * 24 * 60 * 60 * 1000)
-            .toISOString()
-            .slice(0, 10);
+        : toLocalDateKey(new Date(now.getTime() - (chartRange === '7d' ? 6 : 29) * 24 * 60 * 60 * 1000));
 
+    let count = 0;
     for (const t of transportations) {
       if (cutoff && t.transport_date < cutoff) continue;
+      count += 1;
       const dateKey = t.transport_date;
       if (!grouped[dateKey]) {
         const d = new Date(`${dateKey}T00:00:00`);
@@ -95,15 +128,46 @@ export const AdminDashboard: React.FC = () => {
       else grouped[dateKey].b3 += tons;
     }
 
-    return Object.entries(grouped)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([, v]) => ({
-        tanggal: v.tanggal,
-        organik: Number(v.organik.toFixed(2)),
-        anorganik: Number(v.anorganik.toFixed(2)),
-        b3: Number(v.b3.toFixed(2)),
-      }));
+    return {
+      filteredTripsCount: count,
+      trendData: Object.entries(grouped)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([, v]) => {
+          const organik = Number(v.organik.toFixed(2));
+          const anorganik = Number(v.anorganik.toFixed(2));
+          const b3 = Number(v.b3.toFixed(2));
+          return {
+            tanggal: v.tanggal,
+            organik,
+            anorganik,
+            b3,
+            total: Number((organik + anorganik + b3).toFixed(2)),
+          };
+        }),
+    };
   }, [transportations, chartRange]);
+
+  const chartSummary = useMemo(() => {
+    const sumOrg = trendData.reduce((s, d) => s + d.organik, 0);
+    const sumAnorg = trendData.reduce((s, d) => s + d.anorganik, 0);
+    const sumB3 = trendData.reduce((s, d) => s + d.b3, 0);
+    const totalAll = sumOrg + sumAnorg + sumB3;
+    const totalKg = Math.round(totalAll * 1000);
+    const avgDaily = trendData.length > 0 ? totalAll / trendData.length : 0;
+    const peak = trendData.reduce<(typeof trendData)[number] | null>(
+      (best, cur) => (!best || cur.total > best.total ? cur : best),
+      null
+    );
+
+    return {
+      totalAll: totalAll.toFixed(2),
+      totalKg,
+      tripCount: filteredTripsCount,
+      avgDaily: avgDaily.toFixed(2),
+      daysCount: trendData.length,
+      peakLabel: peak ? `${peak.tanggal} (${peak.total} T)` : '-',
+    };
+  }, [trendData, filteredTripsCount]);
 
   const recentTransports = transportations.slice(0, 5);
 
@@ -142,7 +206,7 @@ export const AdminDashboard: React.FC = () => {
         </div>
 
         <div className="relative z-10 shrink-0 bg-emerald-950/30 p-4 rounded-3xl border border-emerald-400/20 backdrop-blur-xs">
-          <GarbageTruckIllustration className="w-56 sm:w-64 h-32 sm:h-36" />
+          <AdminDashboardIllustration className="w-56 sm:w-64 h-32 sm:h-36" />
         </div>
       </div>
 
@@ -308,22 +372,24 @@ export const AdminDashboard: React.FC = () => {
 
       {/* CHART & RECENT ACTIVITY */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs">
+        <div className="lg:col-span-2 bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs flex flex-col justify-between gap-5">
+          <div>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
             <div>
               <h3 className="text-base font-extrabold text-[#1E293B]">
-                Tren Pengangkutan Sampah Harian per Kategori
+                Tren Pengangkutan Sampah Harian &amp; Total Keseluruhan
               </h3>
               <p className="text-xs text-stone-500">
-                Akumulasi tonase Organik, Anorganik, serta B3/Residu berdasarkan log ritase
+                Tonase harian per kategori (Organik, Anorganik, B3/Residu) beserta total gabungan harian
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 self-start">
               <div className="inline-flex bg-stone-100 p-1 rounded-xl border border-stone-200">
                 {(
                   [
+                    { key: '1d', label: '1 Hari' },
                     { key: '7d', label: '7 Hari' },
-                    { key: '30d', label: '30 Hari' },
+                    { key: '30d', label: '1 Bulan' },
                     { key: 'all', label: 'Semua' },
                   ] as const
                 ).map((opt) => (
@@ -369,6 +435,10 @@ export const AdminDashboard: React.FC = () => {
                 {chartMode === 'area' ? (
                   <AreaChart data={trendData} margin={{ top: 10, right: 15, left: -15, bottom: 0 }}>
                     <defs>
+                      <linearGradient id="gradTotal" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#064E3B" stopOpacity={0.18} />
+                        <stop offset="95%" stopColor="#064E3B" stopOpacity={0} />
+                      </linearGradient>
                       <linearGradient id="gradOrg" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor="#10B981" stopOpacity={0.35} />
                         <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
@@ -396,10 +466,21 @@ export const AdminDashboard: React.FC = () => {
                     <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
                     <Area
                       type="monotone"
+                      dataKey="total"
+                      name={chartRange === '1d' ? 'Total Ritase (Ton)' : 'Total Harian (Ton)'}
+                      stroke="#064E3B"
+                      strokeWidth={2.5}
+                      strokeDasharray="5 4"
+                      dot={{ r: 3.5 }}
+                      fill="url(#gradTotal)"
+                    />
+                    <Area
+                      type="monotone"
                       dataKey="organik"
                       name="Organik (Ton)"
                       stroke="#10B981"
                       strokeWidth={2.5}
+                      dot={{ r: 3 }}
                       fill="url(#gradOrg)"
                     />
                     <Area
@@ -408,6 +489,7 @@ export const AdminDashboard: React.FC = () => {
                       name="Anorganik (Ton)"
                       stroke="#D97706"
                       strokeWidth={2.5}
+                      dot={{ r: 3 }}
                       fill="url(#gradAnorg)"
                     />
                     <Area
@@ -416,6 +498,7 @@ export const AdminDashboard: React.FC = () => {
                       name="B3 / Residu (Ton)"
                       stroke="#DC2626"
                       strokeWidth={2}
+                      dot={{ r: 3 }}
                       fill="url(#gradB3)"
                     />
                   </AreaChart>
@@ -433,6 +516,12 @@ export const AdminDashboard: React.FC = () => {
                       }}
                     />
                     <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
+                    <Bar
+                      dataKey="total"
+                      name={chartRange === '1d' ? 'Total Ritase (Ton)' : 'Total Harian (Ton)'}
+                      fill="#064E3B"
+                      radius={[6, 6, 0, 0]}
+                    />
                     <Bar dataKey="organik" name="Organik (Ton)" fill="#10B981" radius={[6, 6, 0, 0]} />
                     <Bar dataKey="anorganik" name="Anorganik (Ton)" fill="#D97706" radius={[6, 6, 0, 0]} />
                     <Bar dataKey="b3" name="B3 / Residu (Ton)" fill="#DC2626" radius={[6, 6, 0, 0]} />
@@ -440,6 +529,62 @@ export const AdminDashboard: React.FC = () => {
                 )}
               </ResponsiveContainer>
             )}
+          </div>
+          </div>
+
+          {/* SUMMARY STRIP FILLING SPACE BELOW CHART */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-stone-100">
+            <div className="p-3 rounded-xl bg-[#FAFAF9] border border-stone-200/80">
+              <span className="text-[10px] font-bold uppercase text-stone-500 block">
+                Total Ritase (
+                {chartRange === '1d'
+                  ? '1 Hari'
+                  : chartRange === '7d'
+                  ? '7 Hari'
+                  : chartRange === '30d'
+                  ? '1 Bulan'
+                  : 'Semua'}
+                )
+              </span>
+              <span className="text-base font-extrabold text-[#1E293B] mt-0.5 block">
+                {chartSummary.tripCount} Ritase
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-[#FAFAF9] border border-stone-200/80">
+              <span className="text-[10px] font-bold uppercase text-stone-500 block">
+                {chartRange === '1d' ? 'Rata-rata / Ritase' : 'Rata-rata Harian'}
+              </span>
+              <span className="text-base font-extrabold text-[#1E293B] mt-0.5 block">
+                {chartSummary.avgDaily} {chartRange === '1d' ? 'T/rit' : 'T/hari'}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-[#FAFAF9] border border-stone-200/80">
+              <span className="text-[10px] font-bold uppercase text-stone-500 block">
+                Puncak Tertinggi
+              </span>
+              <span className="text-sm font-extrabold text-[#D97706] mt-0.5 block truncate">
+                {chartSummary.peakLabel}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
+              <span className="text-[10px] font-bold uppercase text-[#064E3B] block">
+                Total Semua Sampah (
+                {chartRange === '1d'
+                  ? '1 Hari'
+                  : chartRange === '7d'
+                  ? '7 Hari'
+                  : chartRange === '30d'
+                  ? '1 Bulan'
+                  : 'Semua'}
+                )
+              </span>
+              <span className="text-base font-extrabold text-[#064E3B] mt-0.5 block">
+                {chartSummary.totalAll} Ton
+              </span>
+              <span className="text-[10px] font-semibold text-emerald-700 block">
+                {chartSummary.totalKg.toLocaleString('id-ID')} kg
+              </span>
+            </div>
           </div>
         </div>
 

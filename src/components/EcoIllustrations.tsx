@@ -63,6 +63,60 @@ export const GarbageTruckIllustration: React.FC<{ className?: string }> = ({
   </svg>
 );
 
+export const AdminDashboardIllustration: React.FC<{ className?: string }> = ({
+  className = 'w-56 h-32',
+}) => (
+  <svg viewBox="0 0 200 130" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+    {/* Subtle Circular Backdrop */}
+    <circle cx="100" cy="65" r="59" fill="#10B981" fillOpacity="0.16" />
+    <circle cx="100" cy="65" r="49" stroke="#34D399" strokeOpacity="0.28" strokeWidth="1.5" strokeDasharray="5 5" />
+
+    {/* Headset Band Arc */}
+    <path
+      d="M65 51C65 27 80 13 96 13C112 13 127 27 127 51"
+      stroke="#34D399"
+      strokeWidth="6"
+      strokeLinecap="round"
+    />
+
+    {/* Minimal Admin Head */}
+    <circle cx="96" cy="46" r="22" fill="#FAFAF9" />
+
+    {/* Left & Right Headset Earcups */}
+    <rect x="60" y="37" width="11" height="23" rx="5.5" fill="#D97706" stroke="#064E3B" strokeWidth="2.5" />
+    <rect x="121" y="37" width="11" height="23" rx="5.5" fill="#D97706" stroke="#064E3B" strokeWidth="2.5" />
+
+    {/* Headset Mic Boom & Tip */}
+    <path
+      d="M126 57C126 67 117 72 104 72"
+      stroke="#D97706"
+      strokeWidth="4.5"
+      strokeLinecap="round"
+    />
+    <circle cx="101" cy="72" r="4.5" fill="#FDE68A" stroke="#064E3B" strokeWidth="2" />
+
+    {/* Minimal Rounded Torso */}
+    <path
+      d="M52 117C52 93.8 70.8 75 94 75H98C121.2 75 140 93.8 140 117C140 119.8 137.8 122 135 122H57C54.2 122 52 119.8 52 117Z"
+      fill="#10B981"
+      stroke="#FAFAF9"
+      strokeWidth="3.5"
+    />
+
+    {/* Gear / Settings Badge (Bottom Right) */}
+    <g transform="translate(143, 98)">
+      <circle cx="0" cy="0" r="25" fill="#064E3B" />
+      <rect x="-4.5" y="-22" width="9" height="44" rx="3" fill="#D97706" />
+      <rect x="-22" y="-4.5" width="44" height="9" rx="3" fill="#D97706" />
+      <rect x="-4.5" y="-22" width="9" height="44" rx="3" fill="#D97706" transform="rotate(45)" />
+      <rect x="-4.5" y="-22" width="9" height="44" rx="3" fill="#D97706" transform="rotate(135)" />
+      <circle cx="0" cy="0" r="15.5" fill="#D97706" />
+      <circle cx="0" cy="0" r="8" fill="#FAFAF9" />
+      <circle cx="0" cy="0" r="3.8" fill="#064E3B" />
+    </g>
+  </svg>
+);
+
 export const SortedBinsIllustration: React.FC<{
   activeCode?: string;
   className?: string;
