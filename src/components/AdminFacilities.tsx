@@ -2,6 +2,36 @@ import React, { useState } from 'react';
 import { MapPin, SlidersHorizontal, X, Plus, Pencil, Trash2, Clock, Compass, AlertTriangle } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import type { Facility, FacilityType } from '../types';
+import { FacilityPinPicker, extractCoordsFromText } from './FacilityPinPicker';
+
+const DEMAK_DISTRICTS: Array<{ name: string; coords: string }> = [
+  { name: 'Demak Kota', coords: '-6.8945, 110.6382' },
+  { name: 'Mranggen', coords: '-7.0226, 110.5177' },
+  { name: 'Sayung', coords: '-6.9381, 110.5144' },
+  { name: 'Karanganyar', coords: '-6.8612, 110.7521' },
+  { name: 'Wedung', coords: '-6.7745, 110.6128' },
+  { name: 'Bonang', coords: '-6.8194, 110.5944' },
+  { name: 'Dempet', coords: '-6.9562, 110.7204' },
+  { name: 'Gajah', coords: '-6.8856, 110.7138' },
+  { name: 'Guntur', coords: '-6.9684, 110.6152' },
+  { name: 'Karangawen', coords: '-7.0432, 110.5858' },
+  { name: 'Karangtengah', coords: '-6.9212, 110.5794' },
+  { name: 'Kebonagung', coords: '-7.0074, 110.6789' },
+  { name: 'Mijen', coords: '-6.8091, 110.6927' },
+  { name: 'Wonosalam', coords: '-6.9261, 110.6641' },
+];
+
+const WASTE_CHIP_OPTIONS = [
+  'Organik',
+  'Plastik PET',
+  'Kardus',
+  'Kertas',
+  'Logam',
+  'Kaca',
+  'Minyak Jelantah',
+  'Residu',
+  'Limbah B3',
+];
 
 export const AdminFacilities: React.FC = () => {
   const { facilities, createFacility, updateFacility, updateFacilityLoad, deleteFacility } = useSimpah();
@@ -14,6 +44,8 @@ export const AdminFacilities: React.FC = () => {
   // Full Facility / Map Location modal (Add or Edit)
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [editingLocation, setEditingLocation] = useState<Facility | null>(null);
+  const [addressTouched, setAddressTouched] = useState(false);
+  const [customDistrictMode, setCustomDistrictMode] = useState(false);
   const [locForm, setLocForm] = useState({
     name: '',
     type: 'TPS_3R' as FacilityType,
@@ -50,6 +82,8 @@ export const AdminFacilities: React.FC = () => {
 
   const openNewLocationModal = () => {
     setEditingLocation(null);
+    setAddressTouched(false);
+    setCustomDistrictMode(false);
     setLocForm({
       name: '',
       type: 'TPS_3R',
@@ -67,6 +101,11 @@ export const AdminFacilities: React.FC = () => {
 
   const openEditLocationModal = (fac: Facility) => {
     setEditingLocation(fac);
+    setAddressTouched(true);
+    const inPreset = DEMAK_DISTRICTS.some(
+      (d) => d.name.toLowerCase() === fac.district.trim().toLowerCase()
+    );
+    setCustomDistrictMode(!inPreset && Boolean(fac.district.trim()));
     setLocForm({
       name: fac.name,
       type: fac.type,
@@ -110,6 +149,18 @@ export const AdminFacilities: React.FC = () => {
     if (!deleteTarget) return;
     await deleteFacility(deleteTarget.id);
     setDeleteTarget(null);
+  };
+
+  const toggleWasteChip = (label: string) => {
+    const items = locForm.accepted_wastes
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const exists = items.some((x) => x.toLowerCase() === label.toLowerCase());
+    const next = exists
+      ? items.filter((x) => x.toLowerCase() !== label.toLowerCase())
+      : [...items, label];
+    setLocForm((prev) => ({ ...prev, accepted_wastes: next.join(', ') }));
   };
 
   return (
@@ -298,14 +349,14 @@ export const AdminFacilities: React.FC = () => {
       {/* MODAL ADD / EDIT MAP LOCATION */}
       {showLocationModal && (
         <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 border border-stone-200 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl space-y-4 border border-stone-200 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-stone-100 pb-3">
               <div>
                 <h3 className="text-base font-extrabold text-[#1E293B]">
                   {editingLocation ? `Ubah Lokasi Peta: ${editingLocation.name}` : 'Tambah Titik Lokasi Peta Baru'}
                 </h3>
                 <p className="text-[11px] text-stone-500">
-                  Data otomatis tersinkron ke peta fasilitas di Portal Warga
+                  Klik/geser pin di peta atau cari nama lokasi — koordinat terisi otomatis &amp; sinkron ke Portal Warga
                 </p>
               </div>
               <button
@@ -345,16 +396,80 @@ export const AdminFacilities: React.FC = () => {
 
                 <div>
                   <label className="block font-bold text-stone-700 mb-1">Kecamatan</label>
-                  <input
-                    type="text"
-                    required
-                    value={locForm.district}
-                    onChange={(e) => setLocForm({ ...locForm, district: e.target.value })}
-                    placeholder="Contoh: Mranggen"
-                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
-                  />
+                  {!customDistrictMode ? (
+                    <select
+                      required
+                      value={
+                        DEMAK_DISTRICTS.find(
+                          (d) => d.name.toLowerCase() === locForm.district.trim().toLowerCase()
+                        )?.name || ''
+                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === '__CUSTOM__') {
+                          setCustomDistrictMode(true);
+                          setLocForm((prev) => ({ ...prev, district: '' }));
+                          return;
+                        }
+                        const matched = DEMAK_DISTRICTS.find((d) => d.name === val);
+                        setLocForm((prev) => ({
+                          ...prev,
+                          district: val,
+                          coords: !editingLocation && matched ? matched.coords : prev.coords,
+                        }));
+                      }}
+                      className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
+                    >
+                      <option value="" disabled>
+                        -- Pilih Kecamatan --
+                      </option>
+                      {DEMAK_DISTRICTS.map((d) => (
+                        <option key={d.name} value={d.name}>
+                          Kec. {d.name}
+                        </option>
+                      ))}
+                      <option value="__CUSTOM__">+ Ketik Kecamatan Lain...</option>
+                    </select>
+                  ) : (
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        required
+                        value={locForm.district}
+                        onChange={(e) => setLocForm({ ...locForm, district: e.target.value })}
+                        placeholder="Ketik nama kecamatan..."
+                        className="flex-1 bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomDistrictMode(false);
+                          if (!locForm.district.trim()) {
+                            setLocForm((prev) => ({ ...prev, district: 'Demak Kota' }));
+                          }
+                        }}
+                        className="px-2.5 py-2 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 text-[11px] font-bold text-stone-600 shrink-0 cursor-pointer"
+                      >
+                        Daftar
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
+
+              {/* INTERACTIVE MAP PIN PICKER */}
+              <FacilityPinPicker
+                coords={locForm.coords}
+                onChangeCoords={(nextCoords) => setLocForm((prev) => ({ ...prev, coords: nextCoords }))}
+                onSuggestAddress={({ address, district }) => {
+                  if (district) setCustomDistrictMode(false);
+                  setLocForm((prev) => ({
+                    ...prev,
+                    address: !addressTouched || !prev.address.trim() ? address || prev.address : prev.address,
+                    district: district || prev.district,
+                  }));
+                }}
+              />
 
               <div>
                 <label className="block font-bold text-stone-700 mb-1">Alamat Lengkap</label>
@@ -362,22 +477,37 @@ export const AdminFacilities: React.FC = () => {
                   type="text"
                   required
                   value={locForm.address}
-                  onChange={(e) => setLocForm({ ...locForm, address: e.target.value })}
-                  placeholder="Jl. Raya ..."
+                  onChange={(e) => {
+                    setAddressTouched(true);
+                    setLocForm({ ...locForm, address: e.target.value });
+                  }}
+                  placeholder="Jl. Raya / Desa ... (terisi otomatis saat cari/klik peta)"
                   className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-stone-700 mb-1">Koordinat Peta (Lat, Lng)</label>
+                  <label className="block font-bold text-stone-700 mb-1">
+                    Koordinat Peta (Lat, Lng) — atau tempel link Maps
+                  </label>
                   <input
                     type="text"
                     required
                     value={locForm.coords}
-                    onChange={(e) => setLocForm({ ...locForm, coords: e.target.value })}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      const parsed = extractCoordsFromText(raw);
+                      setLocForm({
+                        ...locForm,
+                        coords:
+                          raw.includes('http') && parsed
+                            ? `${parsed[0].toFixed(4)}, ${parsed[1].toFixed(4)}`
+                            : raw,
+                      });
+                    }}
                     placeholder="-6.8945, 110.6382"
-                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold"
+                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-semibold font-mono"
                   />
                 </div>
 
@@ -396,6 +526,30 @@ export const AdminFacilities: React.FC = () => {
 
               <div>
                 <label className="block font-bold text-stone-700 mb-1">Jenis Sampah Diterima</label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {WASTE_CHIP_OPTIONS.map((chip) => {
+                    const active = locForm.accepted_wastes
+                      .toLowerCase()
+                      .split(',')
+                      .map((s) => s.trim())
+                      .includes(chip.toLowerCase());
+                    return (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => toggleWasteChip(chip)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                          active
+                            ? 'bg-[#064E3B] text-white border-[#064E3B]'
+                            : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100'
+                        }`}
+                      >
+                        {active ? '✓ ' : '+ '}
+                        {chip}
+                      </button>
+                    );
+                  })}
+                </div>
                 <input
                   type="text"
                   required
