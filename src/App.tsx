@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Truck,
@@ -63,6 +63,7 @@ const SimpahShell: React.FC = () => {
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [pwForm, setPwForm] = useState({ current: '', next: '', confirm: '' });
   const [pwError, setPwError] = useState<string | null>(null);
@@ -133,6 +134,26 @@ const SimpahShell: React.FC = () => {
     ];
   }, [currentRole, pendingCounts]);
 
+  const isMobileAppRole = currentRole === 'DRIVER' || currentRole === 'CITIZEN';
+
+  const mobileNavItems = useMemo(() => {
+    if (currentRole === 'DRIVER') {
+      return [
+        { id: 'driver-ops', shortLabel: 'Tugas', icon: Truck },
+        { id: 'driver-history', shortLabel: 'Riwayat', icon: Clock },
+      ];
+    }
+    if (currentRole === 'CITIZEN') {
+      return [
+        { id: 'public-map', shortLabel: 'Peta 3R', icon: MapPin },
+        { id: 'public-deposit', shortLabel: 'Setor', icon: Recycle },
+        { id: 'public-withdraw', shortLabel: 'Tabungan', icon: Wallet },
+        { id: 'public-edu', shortLabel: 'Edukasi', icon: BookOpen },
+      ];
+    }
+    return [];
+  }, [currentRole]);
+
   const currentPageTitle =
     navigationItems.find((n) => n.id === activeMenu)?.label || 'SIMPAH Kabupaten Demak';
 
@@ -156,11 +177,19 @@ const SimpahShell: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAFAF9] text-[#1E293B] flex flex-col lg:flex-row antialiased selection:bg-emerald-200 selection:text-emerald-950">
+    <div
+      className={`${
+        isMobileAppRole
+          ? 'h-dvh overflow-hidden lg:h-auto lg:min-h-screen lg:overflow-x-clip'
+          : 'min-h-screen overflow-x-clip'
+      } w-full bg-[#FAFAF9] text-[#1E293B] flex flex-col lg:flex-row antialiased selection:bg-emerald-200 selection:text-emerald-950`}
+    >
       {/* TOAST FEEDBACK */}
       {toast && (
         <div
-          className={`fixed bottom-6 right-6 z-50 px-5 py-3.5 rounded-2xl shadow-xl border flex items-center space-x-3 text-sm font-semibold transition-all ${
+          className={`fixed ${
+            isMobileAppRole ? 'bottom-20 lg:bottom-6' : 'bottom-6'
+          } right-4 left-4 sm:left-auto sm:right-6 z-[1100] px-5 py-3.5 rounded-2xl shadow-xl border flex items-center space-x-3 text-sm font-semibold transition-all ${
             toast.type === 'error'
               ? 'bg-red-900 text-white border-red-700'
               : 'bg-[#064E3B] text-white border-emerald-700'
@@ -180,14 +209,14 @@ const SimpahShell: React.FC = () => {
       {/* MOBILE BACKDROP */}
       {mobileSidebarOpen && (
         <div
-          className="fixed inset-0 bg-stone-900/50 backdrop-blur-xs z-40 lg:hidden"
+          className="fixed inset-0 bg-stone-900/50 backdrop-blur-xs z-[900] lg:hidden"
           onClick={() => setMobileSidebarOpen(false)}
         />
       )}
 
       {/* LEFT SIDEBAR */}
       <aside
-        className={`fixed lg:static inset-y-0 left-0 z-50 w-72 bg-[#064E3B] text-emerald-50 flex flex-col transition-transform duration-300 ease-in-out shadow-xl lg:shadow-none ${
+        className={`fixed lg:static inset-y-0 left-0 z-[1000] lg:z-auto w-72 bg-[#064E3B] text-emerald-50 flex flex-col transition-transform duration-300 ease-in-out shadow-xl lg:shadow-none ${
           mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
@@ -316,30 +345,39 @@ const SimpahShell: React.FC = () => {
       </aside>
 
       {/* MAIN SHELL */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div
+        className={`flex-1 flex flex-col min-w-0 ${
+          isMobileAppRole ? 'min-h-0 h-full lg:h-auto' : ''
+        }`}
+      >
         {/* TOP HEADER */}
-        <header className="bg-white/90 backdrop-blur-md border-b border-stone-200/80 sticky top-0 z-30 px-4 sm:px-8 py-3.5">
-          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center space-x-3">
+        <header
+          className={`bg-white/95 backdrop-blur-md border-b border-stone-200/80 z-[700] px-3.5 sm:px-8 py-2.5 sm:py-3.5 shrink-0 ${
+            isMobileAppRole ? 'lg:sticky lg:top-0' : 'sticky top-0'
+          }`}
+        >
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-2.5 sm:gap-4">
+            <div className="flex items-center space-x-2.5 sm:space-x-3 min-w-0">
               <button
                 onClick={() => setMobileSidebarOpen(true)}
-                className="lg:hidden p-2 rounded-xl border border-stone-200 text-stone-600 hover:bg-stone-100 cursor-pointer"
+                className="lg:hidden p-2 rounded-xl border border-stone-200 text-stone-600 hover:bg-stone-100 shrink-0 cursor-pointer"
+                aria-label="Buka Menu"
               >
                 <Menu className="w-5 h-5" />
               </button>
-              <div>
-                <div className="flex items-center space-x-2 text-[11px] font-semibold text-stone-500">
-                  <span className="text-[#10B981] font-bold">DLH Kabupaten Demak</span>
-                  <span>/</span>
-                  <span>Sistem Informasi Persampahan</span>
+              <div className="min-w-0">
+                <div className="flex items-center space-x-1.5 text-[10px] sm:text-[11px] font-semibold text-stone-500 truncate">
+                  <span className="text-[#10B981] font-bold">DLH Kab. Demak</span>
+                  <span className="hidden sm:inline">/</span>
+                  <span className="hidden sm:inline">Sistem Informasi Persampahan</span>
                 </div>
-                <h1 className="text-lg sm:text-xl font-extrabold text-[#1E293B] tracking-tight">
+                <h1 className="text-sm sm:text-xl font-extrabold text-[#1E293B] tracking-tight truncate">
                   {currentPageTitle}
                 </h1>
               </div>
             </div>
 
-            <div className="flex items-center space-x-3">
+            <div className="flex items-center space-x-2 sm:space-x-3 shrink-0">
               {/* NOTIFICATION BELL */}
               <div className="relative">
                 <button
@@ -356,7 +394,7 @@ const SimpahShell: React.FC = () => {
                 </button>
 
                 {notifOpen && (
-                  <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-xl border border-stone-200 p-4 z-50 space-y-3">
+                  <div className="fixed sm:absolute right-3.5 sm:right-0 left-3.5 sm:left-auto top-14 sm:top-auto sm:mt-2 sm:w-80 bg-white rounded-2xl shadow-xl border border-stone-200 p-4 z-[950] space-y-3">
                     <div className="flex items-center justify-between border-b border-stone-100 pb-2">
                       <span className="text-xs font-extrabold text-[#1E293B]">Notifikasi Sistem</span>
                       <button
@@ -416,7 +454,7 @@ const SimpahShell: React.FC = () => {
                     {ROLE_LABELS[currentRole]}
                   </p>
                 </div>
-                {currentUser?.auth_provider !== 'GOOGLE' && (
+                {currentRole !== 'ADMIN' && currentUser?.auth_provider !== 'GOOGLE' && (
                   <button
                     type="button"
                     onClick={() => {
@@ -442,7 +480,14 @@ const SimpahShell: React.FC = () => {
         </header>
 
         {/* WORKSPACE BODY */}
-        <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
+        <main
+          ref={mainScrollRef}
+          className={`flex-1 p-3.5 sm:p-8 max-w-7xl w-full mx-auto overflow-x-hidden ${
+            isMobileAppRole
+              ? 'min-h-0 overflow-y-auto overscroll-y-contain pb-6 lg:overflow-visible lg:pb-8'
+              : ''
+          }`}
+        >
           {loading ? (
             <div className="h-72 flex flex-col items-center justify-center space-y-3 text-stone-500">
               <RefreshCw className="w-7 h-7 animate-spin text-[#10B981]" />
@@ -479,11 +524,51 @@ const SimpahShell: React.FC = () => {
             </>
           )}
         </main>
+
+        {/* MOBILE BOTTOM NAVIGATION (DRIVER & CITIZEN) - PINNED IN FLEX COLUMN */}
+        {isMobileAppRole && mobileNavItems.length > 0 && (
+          <nav
+            aria-label="Navigasi Mobile"
+            className="lg:hidden shrink-0 z-[800] bg-white/95 backdrop-blur-md border-t border-stone-200/90 px-2 py-1.5 shadow-[0_-6px_24px_rgba(15,23,42,0.08)]"
+          >
+            <div
+              className={`grid gap-1 max-w-lg mx-auto ${
+                mobileNavItems.length === 2 ? 'grid-cols-2' : 'grid-cols-4'
+              }`}
+            >
+              {mobileNavItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeMenu === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveMenu(item.id);
+                      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className={`flex flex-col items-center justify-center py-2 px-1 rounded-2xl transition-all active:scale-95 cursor-pointer ${
+                      isActive
+                        ? 'bg-[#064E3B] text-white shadow-sm'
+                        : 'text-stone-500 hover:bg-stone-100 hover:text-stone-800'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 mb-0.5 ${isActive ? 'text-[#34D399]' : ''}`} />
+                    <span className="text-[11px] font-bold leading-tight truncate max-w-full">
+                      {item.shortLabel}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        )}
       </div>
 
       {/* MODAL GANTI PASSWORD */}
-      {showPasswordModal && (
-        <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+      {showPasswordModal && currentRole !== 'ADMIN' && (
+        <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-[1050] flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border border-stone-200">
             <div className="flex items-center justify-between border-b border-stone-100 pb-3">
               <div>

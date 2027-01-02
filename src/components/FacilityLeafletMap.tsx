@@ -183,7 +183,7 @@ export const FacilityLeafletMap: React.FC<FacilityLeafletMapProps> = ({
   }, [selectedFacilityId]);
 
   return (
-    <div className="relative w-full flex-1 min-h-[420px] bg-stone-100">
+    <div className="relative isolate z-0 overflow-hidden w-full flex-1 min-h-[340px] sm:min-h-[420px] bg-stone-100">
       <div ref={containerRef} className="absolute inset-0 z-0" />
       <div className="absolute bottom-3 left-3 z-[400] bg-white/95 backdrop-blur-xs border border-stone-200 rounded-xl px-3 py-2 shadow-sm flex flex-wrap items-center gap-3 text-[10px] font-bold text-stone-700">
         <span className="inline-flex items-center gap-1.5">

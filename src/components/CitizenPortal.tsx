@@ -1,5 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Recycle, Wallet, Sparkles, Leaf, ShieldCheck, Truck, ExternalLink } from 'lucide-react';
+import {
+  Recycle,
+  Wallet,
+  Sparkles,
+  Leaf,
+  ShieldCheck,
+  Truck,
+  ExternalLink,
+  MapPin,
+  List,
+  ArrowRight,
+  Banknote,
+  CreditCard,
+  Landmark,
+  ArrowUpRight,
+  ArrowDownLeft,
+} from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import { EcoHeroPatternSVG, SortedBinsIllustration } from './EcoIllustrations';
 import { TripMiniTimeline } from './TripTimeline';
@@ -20,6 +36,9 @@ export const CitizenPortal: React.FC = () => {
   const [withdrawAccount, setWithdrawAccount] = useState<string>('');
   const [withdrawNotes, setWithdrawNotes] = useState<string>('');
   const [isWithdrawing, setIsWithdrawing] = useState(false);
+  const [mobileMapView, setMobileMapView] = useState<'map' | 'list'>('map');
+  const [eduFilter, setEduFilter] = useState<'ALL' | 'ORG' | 'ANORG' | 'B3'>('ALL');
+  const [mutationFilter, setMutationFilter] = useState<'ALL' | 'WITHDRAW' | 'DEPOSIT'>('ALL');
 
   useEffect(() => {
     if (!wasteCategory && wasteTypes.length > 0) {
@@ -57,9 +76,10 @@ export const CitizenPortal: React.FC = () => {
     const approvedWithdrawn = withdrawals
       .filter((w) => w.status === 'Disetujui')
       .reduce((s, w) => s + Number(w.amount_idr), 0);
-    const withdrawnTotal = withdrawals
-      .filter((w) => w.status === 'Menunggu' || w.status === 'Disetujui')
+    const pendingWithdrawn = withdrawals
+      .filter((w) => w.status === 'Menunggu')
       .reduce((s, w) => s + Number(w.amount_idr), 0);
+    const withdrawnTotal = approvedWithdrawn + pendingWithdrawn;
     const totalBalance = Math.max(0, grossTotalBalance - approvedWithdrawn);
     const verifiedBalance = Math.max(0, grossVerifiedBalance - approvedWithdrawn);
     const availableBalance = Math.max(0, grossVerifiedBalance - withdrawnTotal);
@@ -68,6 +88,8 @@ export const CitizenPortal: React.FC = () => {
       totalBalance,
       verifiedBalance,
       pendingBalance,
+      approvedWithdrawn,
+      pendingWithdrawn,
       withdrawnTotal,
       availableBalance,
       totalWeight: totalWeight.toFixed(1),
@@ -132,24 +154,39 @@ export const CitizenPortal: React.FC = () => {
     }
   };
 
+  const addWeightPreset = (kg: number) => {
+    const current = Number(weightKg) || 0;
+    setWeightKg(String(Number((current + kg).toFixed(1))));
+  };
+
   if (activeMenu === 'public-deposit') {
     const activeBinCode = selectedWasteType?.code || 'ALL';
     return (
-      <div className="space-y-6">
+      <div className="space-y-5 sm:space-y-6">
         {/* KARTU SALDO TABUNGAN SAMPAH WARGA */}
-        <div className="bg-gradient-to-r from-[#064E3B] to-[#047857] rounded-3xl p-6 text-white shadow-md grid grid-cols-1 md:grid-cols-3 gap-5 items-center">
-          <div className="flex items-center space-x-4">
-            <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
-              <Wallet className="w-6 h-6 text-[#34D399]" />
+        <div className="bg-gradient-to-r from-[#064E3B] to-[#047857] rounded-3xl p-4 sm:p-6 text-white shadow-md grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5 items-center">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center space-x-3.5 min-w-0">
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+                <Wallet className="w-5 h-5 sm:w-6 sm:h-6 text-[#34D399]" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-200 block truncate">
+                  Saldo Tabungan ({citizenName})
+                </span>
+                <p className="text-2xl sm:text-3xl font-extrabold">
+                  Rp {citizenSummary.totalBalance.toLocaleString('id-ID')}
+                </p>
+              </div>
             </div>
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-200 block">
-                Saldo Tabungan ({citizenName})
-              </span>
-              <p className="text-2xl sm:text-3xl font-extrabold">
-                Rp {citizenSummary.totalBalance.toLocaleString('id-ID')}
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={() => setActiveMenu('public-withdraw')}
+              className="md:hidden px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold text-white inline-flex items-center gap-1 shrink-0 active:scale-95 transition cursor-pointer"
+            >
+              <span>Tarik</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
           </div>
 
           <div className="bg-emerald-950/40 rounded-2xl p-3.5 border border-emerald-400/20 text-xs space-y-1">
@@ -241,9 +278,33 @@ export const CitizenPortal: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-bold text-stone-700 mb-1.5">Berat Sampah (Kg)</label>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <label className="font-bold text-stone-700">Berat Sampah (Kg)</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[1, 5, 10, 25].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => addWeightPreset(preset)}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] font-bold text-[11px] border border-emerald-200 active:scale-95 transition cursor-pointer"
+                      >
+                        +{preset} kg
+                      </button>
+                    ))}
+                    {weightKg && (
+                      <button
+                        type="button"
+                        onClick={() => setWeightKg('')}
+                        className="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-600 font-bold text-[11px] active:scale-95 transition cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.1"
                   min="0.1"
                   required
@@ -289,7 +350,7 @@ export const CitizenPortal: React.FC = () => {
 
             <button
               type="submit"
-              className="w-full py-3.5 bg-[#D97706] hover:bg-amber-600 text-white font-extrabold text-sm rounded-2xl shadow-md transition-colors cursor-pointer"
+              className="w-full py-3.5 bg-[#D97706] hover:bg-amber-600 text-white font-extrabold text-sm rounded-2xl shadow-md active:scale-[0.98] transition-all cursor-pointer"
             >
               Simpan Setoran Sampah
             </button>
@@ -335,136 +396,394 @@ export const CitizenPortal: React.FC = () => {
   }
 
   if (activeMenu === 'public-withdraw') {
+    const quickAmounts = [10000, 25000, 50000];
+    const draftWithdrawNum = Math.max(0, Number(withdrawAmount) || 0);
+    const remainingAfterWithdraw = Math.max(0, citizenSummary.availableBalance - draftWithdrawNum);
+    const visibleWithdrawals = mutationFilter === 'DEPOSIT' ? [] : withdrawals;
+    const visibleDeposits = mutationFilter === 'WITHDRAW' ? [] : deposits;
+
     return (
-      <div className="space-y-6">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <form
-            onSubmit={handleWithdrawSubmit}
-            className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-xs space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-extrabold text-[#1E293B]">Ajukan Penarikan Saldo</h3>
-                <p className="text-xs text-stone-500">
-                  Saldo dapat ditarik (Terverifikasi):{' '}
-                  <b className="text-emerald-700">
-                    Rp {citizenSummary.availableBalance.toLocaleString('id-ID')}
-                  </b>
+      <div className="space-y-5 sm:space-y-6">
+        {/* KARTU DOMPET TABUNGAN WARGA (PALET SIMPAH: EMERALD + AMBER) */}
+        <div className="bg-gradient-to-r from-[#064E3B] via-[#065F46] to-[#047857] rounded-3xl p-4 sm:p-6 text-white shadow-md grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5 items-center relative overflow-hidden">
+          <EcoHeroPatternSVG />
+          <div className="flex items-center justify-between gap-3 relative z-10">
+            <div className="flex items-center space-x-3.5 min-w-0">
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-amber-500/20 border border-amber-300/30 flex items-center justify-center shrink-0">
+                <Landmark className="w-5 h-5 sm:w-6 sm:h-6 text-amber-300" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-200 block truncate">
+                  Saldo Siap Tarik ({citizenName})
+                </span>
+                <p className="text-2xl sm:text-3xl font-extrabold text-white">
+                  Rp {citizenSummary.availableBalance.toLocaleString('id-ID')}
                 </p>
               </div>
-              <Wallet className="w-5 h-5 text-emerald-600" />
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveMenu('public-deposit')}
+              className="md:hidden px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold text-white inline-flex items-center gap-1 shrink-0 active:scale-95 transition cursor-pointer"
+            >
+              <span>+ Setor</span>
+            </button>
+          </div>
+
+          <div className="bg-emerald-950/40 rounded-2xl p-3.5 border border-emerald-400/20 text-xs space-y-1 relative z-10">
+            <div className="flex justify-between gap-2">
+              <span className="text-emerald-200">Sudah Dicairkan:</span>
+              <span className="font-extrabold text-[#34D399]">
+                Rp {citizenSummary.approvedWithdrawn.toLocaleString('id-ID')}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-emerald-200">Menunggu Persetujuan:</span>
+              <span className="font-extrabold text-amber-300">
+                Rp {citizenSummary.pendingWithdrawn.toLocaleString('id-ID')}
+              </span>
+            </div>
+          </div>
+
+          <div className="bg-emerald-950/40 rounded-2xl p-3.5 border border-emerald-400/20 text-xs space-y-1 relative z-10">
+            <div className="flex justify-between gap-2">
+              <span className="text-emerald-200">Belum Verifikasi Setoran:</span>
+              <span className="font-extrabold text-white">
+                Rp {citizenSummary.pendingBalance.toLocaleString('id-ID')}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-emerald-200">Total Riwayat Penarikan:</span>
+              <span className="font-extrabold text-white">{withdrawals.length} Transaksi</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* FORM PENARIKAN SALDO (2/3 DESKTOP) */}
+          <div className="lg:col-span-2 bg-white rounded-2xl p-4 sm:p-6 border border-stone-200/80 shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-100 pb-4 mb-5">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#1E293B]">
+                  Form Pencairan Saldo Tabungan Sampah
+                </h2>
+                <p className="text-xs text-stone-500">
+                  Tarik saldo terverifikasi secara tunai di Bank Sampah atau transfer rekening/e-wallet
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-[#064E3B] text-white shadow-xs self-start sm:self-auto shrink-0 border border-emerald-700/60">
+                {withdrawMethod === 'TUNAI' ? (
+                  <Banknote className="w-4 h-4 text-amber-300" />
+                ) : (
+                  <CreditCard className="w-4 h-4 text-[#34D399]" />
+                )}
+                <div className="leading-tight">
+                  <span className="text-[9px] uppercase tracking-wider text-emerald-200 block font-bold">
+                    Dompet Warga
+                  </span>
+                  <span className="text-xs font-extrabold">
+                    {withdrawMethod === 'TUNAI' ? 'Tunai Loket' : 'Transfer Bank'}
+                  </span>
+                </div>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <form onSubmit={handleWithdrawSubmit} className="space-y-4 text-xs">
               <div>
-                <label className="block font-bold text-stone-700 mb-1">Nominal Penarikan (Rp)</label>
-                <input
-                  type="number"
-                  min="1000"
-                  step="500"
-                  required
-                  value={withdrawAmount}
-                  onChange={(e) => setWithdrawAmount(e.target.value)}
-                  placeholder="Min. 1000"
-                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5 font-semibold text-[#1E293B]"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-stone-700 mb-1">Metode Pencairan</label>
-                <select
-                  value={withdrawMethod}
-                  onChange={(e) => setWithdrawMethod(e.target.value as 'TUNAI' | 'TRANSFER')}
-                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5 font-semibold text-[#1E293B]"
-                >
-                  <option value="TUNAI">Ambil Tunai di Bank Sampah</option>
-                  <option value="TRANSFER">Transfer Bank / E-Wallet</option>
-                </select>
-              </div>
-            </div>
+                <label className="block font-bold text-stone-700 mb-1.5">
+                  Pilih Metode Pencairan
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setWithdrawMethod('TUNAI')}
+                    className={`p-3 sm:p-3.5 rounded-2xl border text-left transition-all active:scale-[0.98] cursor-pointer flex items-center gap-2.5 ${
+                      withdrawMethod === 'TUNAI'
+                        ? 'bg-[#064E3B] text-white border-[#064E3B] shadow-sm'
+                        : 'bg-[#FAFAF9] text-stone-700 border-stone-200 hover:bg-stone-100'
+                    }`}
+                  >
+                    <div
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                        withdrawMethod === 'TUNAI'
+                          ? 'bg-amber-400/20 text-amber-300'
+                          : 'bg-white text-stone-600 border border-stone-200'
+                      }`}
+                    >
+                      <Banknote className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-extrabold truncate">Ambil Tunai</p>
+                      <p
+                        className={`text-[10px] truncate ${
+                          withdrawMethod === 'TUNAI' ? 'text-emerald-200' : 'text-stone-500'
+                        }`}
+                      >
+                        Loket Bank Sampah
+                      </p>
+                    </div>
+                  </button>
 
-            {withdrawMethod === 'TRANSFER' && (
-              <div className="text-xs">
-                <label className="block font-bold text-stone-700 mb-1">Nomor Rekening / E-Wallet</label>
+                  <button
+                    type="button"
+                    onClick={() => setWithdrawMethod('TRANSFER')}
+                    className={`p-3 sm:p-3.5 rounded-2xl border text-left transition-all active:scale-[0.98] cursor-pointer flex items-center gap-2.5 ${
+                      withdrawMethod === 'TRANSFER'
+                        ? 'bg-[#D97706] text-white border-[#D97706] shadow-sm'
+                        : 'bg-[#FAFAF9] text-stone-700 border-stone-200 hover:bg-stone-100'
+                    }`}
+                  >
+                    <div
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                        withdrawMethod === 'TRANSFER'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-white text-stone-600 border border-stone-200'
+                      }`}
+                    >
+                      <CreditCard className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-extrabold truncate">Transfer</p>
+                      <p
+                        className={`text-[10px] truncate ${
+                          withdrawMethod === 'TRANSFER' ? 'text-amber-100' : 'text-stone-500'
+                        }`}
+                      >
+                        Rekening / E-Wallet
+                      </p>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1.5">
+                    Lokasi Bank Sampah / TPS 3R
+                  </label>
+                  <select
+                    value={facilityId}
+                    onChange={(e) => setFacilityId(e.target.value)}
+                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-3 font-semibold text-[#1E293B]"
+                  >
+                    {facilities.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name} ({f.district})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                    <label className="font-bold text-stone-700">Nominal Penarikan (Rp)</label>
+                    <div className="flex flex-wrap gap-1">
+                      {quickAmounts.map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          disabled={citizenSummary.availableBalance < amt}
+                          onClick={() => setWithdrawAmount(String(amt))}
+                          className="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 disabled:opacity-40 text-[#064E3B] font-bold text-[10px] border border-emerald-200 active:scale-95 transition cursor-pointer"
+                        >
+                          {(amt / 1000).toLocaleString('id-ID')}rb
+                        </button>
+                      ))}
+                      {citizenSummary.availableBalance >= 1000 && (
+                        <button
+                          type="button"
+                          onClick={() => setWithdrawAmount(String(citizenSummary.availableBalance))}
+                          className="px-2 py-0.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-[#D97706] font-bold text-[10px] border border-amber-200 active:scale-95 transition cursor-pointer"
+                        >
+                          Semua
+                        </button>
+                      )}
+                      {withdrawAmount && (
+                        <button
+                          type="button"
+                          onClick={() => setWithdrawAmount('')}
+                          className="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-600 font-bold text-[10px] active:scale-95 transition cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min="1000"
+                    step="500"
+                    required
+                    value={withdrawAmount}
+                    onChange={(e) => setWithdrawAmount(e.target.value)}
+                    placeholder="Minimal Rp 1.000"
+                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-3 text-sm font-extrabold text-[#1E293B]"
+                  />
+                </div>
+              </div>
+
+              {withdrawMethod === 'TRANSFER' && (
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1.5">
+                    Nomor Rekening / E-Wallet Tujuan
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={withdrawAccount}
+                    onChange={(e) => setWithdrawAccount(e.target.value)}
+                    placeholder="Contoh: BRI 1234-5678-90 a.n. Siti / DANA 0812xxx"
+                    className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-3 font-semibold text-[#1E293B]"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block font-bold text-stone-700 mb-1.5">Catatan (Opsional)</label>
                 <input
                   type="text"
-                  required
-                  value={withdrawAccount}
-                  onChange={(e) => setWithdrawAccount(e.target.value)}
-                  placeholder="Contoh: BRI 1234-5678-90 a.n. Siti"
+                  value={withdrawNotes}
+                  onChange={(e) => setWithdrawNotes(e.target.value)}
+                  placeholder="Misal: Ambil tunai hari Jumat pagi"
                   className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5"
                 />
               </div>
-            )}
 
-            <div className="text-xs">
-              <label className="block font-bold text-stone-700 mb-1">Catatan (Opsional)</label>
-              <input
-                type="text"
-                value={withdrawNotes}
-                onChange={(e) => setWithdrawNotes(e.target.value)}
-                placeholder="Keterangan tambahan"
-                className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5"
-              />
+              {/* RINGKASAN PENCAIRAN */}
+              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center space-x-3">
+                  <div className="w-11 h-11 rounded-2xl bg-[#064E3B] text-amber-300 flex items-center justify-center shrink-0">
+                    <Wallet className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-bold text-[#064E3B] uppercase block">
+                      Ringkasan Pengajuan Pencairan
+                    </span>
+                    <span className="text-xs text-emerald-800">
+                      Sisa saldo siap tarik setelah penarikan:{' '}
+                      <b className="text-[#064E3B]">
+                        Rp {remainingAfterWithdraw.toLocaleString('id-ID')}
+                      </b>
+                    </span>
+                  </div>
+                </div>
+                <div className="text-left sm:text-right">
+                  <span className="text-2xl font-extrabold text-[#064E3B]">
+                    Rp {draftWithdrawNum.toLocaleString('id-ID')}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isWithdrawing || citizenSummary.availableBalance < 1000}
+                className="w-full py-3.5 bg-[#064E3B] hover:bg-emerald-950 disabled:opacity-45 text-white font-extrabold text-sm rounded-2xl shadow-md active:scale-[0.98] transition-all cursor-pointer"
+              >
+                {isWithdrawing ? 'Mengirim Pengajuan...' : 'Ajukan Penarikan Saldo'}
+              </button>
+            </form>
+          </div>
+
+          {/* RIWAYAT MUTASI SALDO (1/3 DESKTOP) */}
+          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-stone-200/80 shadow-xs space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base font-extrabold text-[#1E293B]">
+                Riwayat Mutasi ({deposits.length + withdrawals.length})
+              </h3>
             </div>
 
-            <button
-              type="submit"
-              disabled={isWithdrawing || citizenSummary.availableBalance < 1000}
-              className="w-full py-3 bg-[#064E3B] hover:bg-emerald-900 disabled:opacity-45 text-white font-bold text-sm rounded-xl transition cursor-pointer"
-            >
-              {isWithdrawing ? 'Mengirim Pengajuan...' : 'Ajukan Penarikan Saldo'}
-            </button>
-          </form>
+            <div className="grid grid-cols-3 gap-1.5 bg-stone-100 p-1 rounded-xl">
+              {[
+                { id: 'ALL' as const, label: 'Semua' },
+                { id: 'WITHDRAW' as const, label: 'Penarikan' },
+                { id: 'DEPOSIT' as const, label: 'Setoran' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setMutationFilter(tab.id)}
+                  className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                    mutationFilter === tab.id
+                      ? 'bg-[#064E3B] text-white shadow-2xs'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
 
-          <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-xs space-y-4">
-            <h3 className="text-base font-extrabold text-[#1E293B]">
-              Riwayat Mutasi Saldo ({deposits.length + withdrawals.length})
-            </h3>
-            {deposits.length === 0 && withdrawals.length === 0 ? (
-              <p className="text-xs text-stone-400 py-6 text-center">Belum ada mutasi saldo.</p>
+            {visibleWithdrawals.length === 0 && visibleDeposits.length === 0 ? (
+              <p className="text-xs text-stone-400 py-8 text-center">Belum ada data mutasi saldo.</p>
             ) : (
-              <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-                {withdrawals.map((w) => (
+              <div className="space-y-3 max-h-[480px] overflow-y-auto pr-1">
+                {visibleWithdrawals.map((w) => (
                   <div
                     key={`w-${w.id}`}
-                    className="p-3.5 rounded-xl bg-amber-50/50 border border-amber-200/70 flex items-center justify-between gap-3"
+                    className="p-4 rounded-2xl bg-amber-50/50 border border-amber-200/80 space-y-1.5"
                   >
-                    <div>
-                      <p className="text-xs font-bold text-stone-800">
-                        Penarikan ({w.method}) • {w.withdrawal_code}
-                      </p>
-                      <p className="text-[11px] text-stone-500">
-                        {w.facility_name || 'Bank Sampah'} {w.account_info ? `• ${w.account_info}` : ''}
-                      </p>
+                    <div className="flex justify-between items-center text-[11px]">
+                      <span className="font-bold text-[#D97706] inline-flex items-center gap-1">
+                        <ArrowUpRight className="w-3.5 h-3.5 text-[#D97706]" />
+                        {w.withdrawal_code}
+                      </span>
+                      <span className="text-stone-500 font-semibold">{w.method}</span>
                     </div>
-                    <div className="text-right">
-                      <p className="text-xs font-extrabold text-rose-600">
+                    <p className="text-xs font-bold text-[#1E293B]">
+                      {w.facility_name || 'Bank Sampah'}
+                    </p>
+                    {w.account_info && (
+                      <p className="text-[11px] text-stone-500 truncate">{w.account_info}</p>
+                    )}
+                    <div className="pt-2 flex justify-between items-center border-t border-amber-200/60">
+                      <span className="text-xs font-extrabold text-rose-600">
                         - Rp {Number(w.amount_idr).toLocaleString('id-ID')}
-                      </p>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                          w.status === 'Disetujui'
+                            ? 'bg-emerald-100 text-emerald-900'
+                            : w.status === 'Ditolak'
+                            ? 'bg-red-100 text-red-900'
+                            : 'bg-amber-100 text-amber-900'
+                        }`}
+                      >
                         {w.status}
                       </span>
                     </div>
                   </div>
                 ))}
-                {deposits.map((dep) => (
+
+                {visibleDeposits.map((dep) => (
                   <div
                     key={`d-${dep.id}`}
-                    className="p-3.5 rounded-xl bg-[#FAFAF9] border border-stone-200/70 flex items-center justify-between gap-3"
+                    className="p-4 rounded-2xl bg-[#FAFAF9] border border-stone-200/80 space-y-1.5"
                   >
-                    <div>
-                      <p className="text-xs font-bold text-stone-800">
-                        Setoran {dep.waste_category} ({dep.weight_kg} kg)
-                      </p>
-                      <p className="text-[11px] text-stone-500">
-                        {dep.deposit_code} • {dep.deposit_date}
-                      </p>
+                    <div className="flex justify-between items-center text-[11px]">
+                      <span className="font-bold text-[#064E3B] inline-flex items-center gap-1">
+                        <ArrowDownLeft className="w-3.5 h-3.5 text-[#10B981]" />
+                        {dep.deposit_code}
+                      </span>
+                      <span className="text-stone-400">{dep.deposit_date}</span>
                     </div>
-                    <div className="text-right">
-                      <p className="text-xs font-extrabold text-emerald-600">
+                    <p className="text-xs font-bold text-[#1E293B]">{dep.facility_name}</p>
+                    <p className="text-[11px] text-stone-500">
+                      {dep.waste_category} (<b>{dep.weight_kg} kg</b>)
+                    </p>
+                    <div className="pt-2 flex justify-between items-center border-t border-stone-200/70">
+                      <span className="text-xs font-extrabold text-[#10B981]">
                         + Rp {Number(dep.estimated_value_idr).toLocaleString('id-ID')}
-                      </p>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                          dep.status === 'Ditolak'
+                            ? 'bg-red-100 text-red-900'
+                            : dep.status === 'Tercatat'
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-emerald-100 text-emerald-900'
+                        }`}
+                      >
                         {dep.status}
                       </span>
                     </div>
@@ -479,14 +798,62 @@ export const CitizenPortal: React.FC = () => {
   }
 
   if (activeMenu === 'public-edu') {
+    const eduCards = [
+      {
+        code: 'ORG' as const,
+        badge: 'Tong Hijau • Organik',
+        badgeClass: 'bg-[#10B981]',
+        cardClass: 'bg-emerald-50 border-emerald-200',
+        titleClass: 'text-emerald-950',
+        bodyClass: 'text-emerald-900/85',
+        actionClass: 'text-emerald-800 border-emerald-200/70',
+        Icon: Leaf,
+        iconClass: 'text-[#10B981]',
+        title: 'Sampah Mudah Terurai',
+        examples: 'Sisa makanan, kulit buah, potongan sayuran, tulang ikan, dan daun kering.',
+        action: 'Aksi 3R: Olah menjadi kompos padat/eco-enzyme atau pakan maggot BSF.',
+      },
+      {
+        code: 'ANORG' as const,
+        badge: 'Tong Kuning • Anorganik',
+        badgeClass: 'bg-[#D97706]',
+        cardClass: 'bg-amber-50 border-amber-200',
+        titleClass: 'text-amber-950',
+        bodyClass: 'text-amber-900/85',
+        actionClass: 'text-amber-900 border-amber-200/70',
+        Icon: Recycle,
+        iconClass: 'text-[#D97706]',
+        title: 'Sampah Bernilai Ekonomis',
+        examples: 'Botol plastik PET, kardus paket, kertas HVS, kaleng minuman, dan kaca.',
+        action: 'Aksi 3R: Kumpulkan bersih & setor ke Bank Sampah untuk ditukar saldo tabungan.',
+      },
+      {
+        code: 'B3' as const,
+        badge: 'Tong Merah • Limbah B3',
+        badgeClass: 'bg-red-600',
+        cardClass: 'bg-red-50 border-red-200',
+        titleClass: 'text-red-950',
+        bodyClass: 'text-red-900/85',
+        actionClass: 'text-red-800 border-red-200/70',
+        Icon: ShieldCheck,
+        iconClass: 'text-red-600',
+        title: 'Bahan Berbahaya & Beracun',
+        examples: 'Baterai bekas, lampu neon/LED rusak, kaleng aerosol, dan limbah elektronik.',
+        action: 'Aksi 3R: Pisahkan dalam wadah tertutup & serahkan ke titik dropbox B3 DLH.',
+      },
+    ];
+
+    const visibleCards =
+      eduFilter === 'ALL' ? eduCards : eduCards.filter((c) => c.code === eduFilter);
+
     return (
-      <div className="bg-white rounded-2xl p-6 sm:p-8 border border-stone-200/80 shadow-xs space-y-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-stone-100 pb-6">
+      <div className="bg-white rounded-2xl p-4 sm:p-8 border border-stone-200/80 shadow-xs space-y-5 sm:space-y-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-stone-100 pb-5 sm:pb-6">
           <div className="max-w-xl">
             <span className="text-xs font-bold text-[#10B981] uppercase tracking-wider">
               Edukasi Masyarakat Demak
             </span>
-            <h2 className="text-xl font-extrabold text-[#1E293B] mt-1">
+            <h2 className="text-lg sm:text-xl font-extrabold text-[#1E293B] mt-1">
               Panduan Pemilahan Sampah 3R (Reduce, Reuse, Recycle)
             </h2>
             <p className="text-xs text-stone-500 mt-1 leading-relaxed">
@@ -494,201 +861,53 @@ export const CitizenPortal: React.FC = () => {
               mendaur ulang serta mengurangi timbunan di TPA Candisari.
             </p>
           </div>
-          <SortedBinsIllustration className="w-72 h-28" />
+          <SortedBinsIllustration activeCode={eduFilter} className="w-60 sm:w-72 h-24 sm:h-28 self-center md:self-auto" />
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="p-6 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="px-3 py-1 rounded-full bg-[#10B981] text-white text-xs font-extrabold">
-                Tong Hijau • Organik
-              </span>
-              <Leaf className="w-5 h-5 text-[#10B981]" />
-            </div>
-            <h3 className="text-base font-extrabold text-emerald-950">Sampah Mudah Terurai</h3>
-            <p className="text-xs text-emerald-900/85 leading-relaxed">
-              <b>Contoh:</b> Sisa makanan, kulit buah, potongan sayuran, tulang ikan, dan daun kering.
-            </p>
-            <div className="pt-2 text-[11px] font-bold text-emerald-800 border-t border-emerald-200/70">
-              Aksi 3R: Olah menjadi kompos padat/eco-enzyme atau pakan maggot BSF.
-            </div>
-          </div>
-
-          <div className="p-6 rounded-2xl bg-amber-50 border border-amber-200 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="px-3 py-1 rounded-full bg-[#D97706] text-white text-xs font-extrabold">
-                Tong Kuning • Anorganik
-              </span>
-              <Recycle className="w-5 h-5 text-[#D97706]" />
-            </div>
-            <h3 className="text-base font-extrabold text-amber-950">Sampah Bernilai Ekonomis</h3>
-            <p className="text-xs text-amber-900/85 leading-relaxed">
-              <b>Contoh:</b> Botol plastik PET, kardus paket, kertas HVS, kaleng minuman, dan kaca.
-            </p>
-            <div className="pt-2 text-[11px] font-bold text-amber-900 border-t border-amber-200/70">
-              Aksi 3R: Kumpulkan bersih &amp; setor ke Bank Sampah untuk ditukar saldo tabungan.
-            </div>
-          </div>
-
-          <div className="p-6 rounded-2xl bg-red-50 border border-red-200 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="px-3 py-1 rounded-full bg-red-600 text-white text-xs font-extrabold">
-                Tong Merah • Limbah B3
-              </span>
-              <ShieldCheck className="w-5 h-5 text-red-600" />
-            </div>
-            <h3 className="text-base font-extrabold text-red-950">Bahan Berbahaya &amp; Beracun</h3>
-            <p className="text-xs text-red-900/85 leading-relaxed">
-              <b>Contoh:</b> Baterai bekas, lampu neon/LED rusak, kaleng aerosol, dan limbah elektronik.
-            </p>
-            <div className="pt-2 text-[11px] font-bold text-red-800 border-t border-red-200/70">
-              Aksi 3R: Pisahkan dalam wadah tertutup &amp; serahkan ke titik dropbox B3 DLH.
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (activeMenu === 'public-withdraw') {
-    return (
-      <div className="space-y-6">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <form
-            onSubmit={handleWithdrawSubmit}
-            className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-xs space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-extrabold text-[#1E293B]">Ajukan Penarikan Saldo</h3>
-                <p className="text-xs text-stone-500">
-                  Saldo dapat ditarik (Terverifikasi):{' '}
-                  <b className="text-emerald-700">
-                    Rp {citizenSummary.availableBalance.toLocaleString('id-ID')}
-                  </b>
-                </p>
-              </div>
-              <Wallet className="w-5 h-5 text-emerald-600" />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div>
-                <label className="block font-bold text-stone-700 mb-1">Nominal Penarikan (Rp)</label>
-                <input
-                  type="number"
-                  min="1000"
-                  step="500"
-                  required
-                  value={withdrawAmount}
-                  onChange={(e) => setWithdrawAmount(e.target.value)}
-                  placeholder="Min. 1000"
-                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5 font-semibold text-[#1E293B]"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-stone-700 mb-1">Metode Pencairan</label>
-                <select
-                  value={withdrawMethod}
-                  onChange={(e) => setWithdrawMethod(e.target.value as 'TUNAI' | 'TRANSFER')}
-                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5 font-semibold text-[#1E293B]"
-                >
-                  <option value="TUNAI">Ambil Tunai di Bank Sampah</option>
-                  <option value="TRANSFER">Transfer Bank / E-Wallet</option>
-                </select>
-              </div>
-            </div>
-
-            {withdrawMethod === 'TRANSFER' && (
-              <div className="text-xs">
-                <label className="block font-bold text-stone-700 mb-1">Nomor Rekening / E-Wallet</label>
-                <input
-                  type="text"
-                  required
-                  value={withdrawAccount}
-                  onChange={(e) => setWithdrawAccount(e.target.value)}
-                  placeholder="Contoh: BRI 1234-5678-90 a.n. Siti"
-                  className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5"
-                />
-              </div>
-            )}
-
-            <div className="text-xs">
-              <label className="block font-bold text-stone-700 mb-1">Catatan (Opsional)</label>
-              <input
-                type="text"
-                value={withdrawNotes}
-                onChange={(e) => setWithdrawNotes(e.target.value)}
-                placeholder="Keterangan tambahan"
-                className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5"
-              />
-            </div>
-
+        {/* INTERACTIVE CATEGORY FILTER PILLS */}
+        <div className="flex flex-wrap gap-2">
+          {[
+            { id: 'ALL' as const, label: 'Semua Tong (3)' },
+            { id: 'ORG' as const, label: 'Organik (Hijau)' },
+            { id: 'ANORG' as const, label: 'Anorganik (Kuning)' },
+            { id: 'B3' as const, label: 'Limbah B3 (Merah)' },
+          ].map((tab) => (
             <button
-              type="submit"
-              disabled={isWithdrawing || citizenSummary.availableBalance < 1000}
-              className="w-full py-3 bg-[#064E3B] hover:bg-emerald-900 disabled:opacity-45 text-white font-bold text-sm rounded-xl transition cursor-pointer"
+              key={tab.id}
+              type="button"
+              onClick={() => setEduFilter(tab.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold border active:scale-95 transition cursor-pointer ${
+                eduFilter === tab.id
+                  ? 'bg-[#064E3B] text-white border-[#064E3B] shadow-xs'
+                  : 'bg-[#FAFAF9] text-stone-600 border-stone-200 hover:bg-stone-100'
+              }`}
             >
-              {isWithdrawing ? 'Mengirim Pengajuan...' : 'Ajukan Penarikan Saldo'}
+              {tab.label}
             </button>
-          </form>
+          ))}
+        </div>
 
-          <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-xs space-y-4">
-            <h3 className="text-base font-extrabold text-[#1E293B]">
-              Riwayat Mutasi Saldo ({deposits.length + withdrawals.length})
-            </h3>
-            {deposits.length === 0 && withdrawals.length === 0 ? (
-              <p className="text-xs text-stone-400 py-6 text-center">Belum ada mutasi saldo.</p>
-            ) : (
-              <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-                {withdrawals.map((w) => (
-                  <div
-                    key={`w-${w.id}`}
-                    className="p-3.5 rounded-xl bg-amber-50/50 border border-amber-200/70 flex items-center justify-between gap-3"
-                  >
-                    <div>
-                      <p className="text-xs font-bold text-stone-800">
-                        Penarikan ({w.method}) • {w.withdrawal_code}
-                      </p>
-                      <p className="text-[11px] text-stone-500">
-                        {w.facility_name || 'Bank Sampah'} {w.account_info ? `• ${w.account_info}` : ''}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-xs font-extrabold text-rose-600">
-                        - Rp {Number(w.amount_idr).toLocaleString('id-ID')}
-                      </p>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                        {w.status}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-                {deposits.map((dep) => (
-                  <div
-                    key={`d-${dep.id}`}
-                    className="p-3.5 rounded-xl bg-[#FAFAF9] border border-stone-200/70 flex items-center justify-between gap-3"
-                  >
-                    <div>
-                      <p className="text-xs font-bold text-stone-800">
-                        Setoran {dep.waste_category} ({dep.weight_kg} kg)
-                      </p>
-                      <p className="text-[11px] text-stone-500">
-                        {dep.deposit_code} • {dep.deposit_date}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-xs font-extrabold text-emerald-600">
-                        + Rp {Number(dep.estimated_value_idr).toLocaleString('id-ID')}
-                      </p>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                        {dep.status}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+        <div className={`grid grid-cols-1 ${visibleCards.length > 1 ? 'md:grid-cols-3' : ''} gap-4 sm:gap-6`}>
+          {visibleCards.map((card) => {
+            const Icon = card.Icon;
+            return (
+              <div key={card.code} className={`p-5 sm:p-6 rounded-2xl border space-y-3 ${card.cardClass}`}>
+                <div className="flex items-center justify-between">
+                  <span className={`px-3 py-1 rounded-full text-white text-xs font-extrabold ${card.badgeClass}`}>
+                    {card.badge}
+                  </span>
+                  <Icon className={`w-5 h-5 ${card.iconClass}`} />
+                </div>
+                <h3 className={`text-base font-extrabold ${card.titleClass}`}>{card.title}</h3>
+                <p className={`text-xs leading-relaxed ${card.bodyClass}`}>
+                  <b>Contoh:</b> {card.examples}
+                </p>
+                <div className={`pt-2 text-[11px] font-bold border-t ${card.actionClass}`}>
+                  {card.action}
+                </div>
               </div>
-            )}
-          </div>
+            );
+          })}
         </div>
       </div>
     );
@@ -696,43 +915,45 @@ export const CitizenPortal: React.FC = () => {
 
   // DEFAULT: DIRECTORY & MAP
   return (
-    <div className="space-y-6">
-      <div className="bg-gradient-to-r from-[#064E3B] to-[#10B981] rounded-3xl p-6 text-white shadow-md flex flex-col md:flex-row items-center justify-between gap-6 relative overflow-hidden">
+    <div className="space-y-4 sm:space-y-6">
+      <div className="bg-gradient-to-r from-[#064E3B] to-[#10B981] rounded-3xl p-4 sm:p-6 text-white shadow-md flex flex-col md:flex-row items-center justify-between gap-4 sm:gap-6 relative overflow-hidden">
         <EcoHeroPatternSVG />
-        <div className="relative z-10 space-y-2 max-w-xl">
-          <span className="inline-flex items-center space-x-1.5 bg-amber-500/20 border border-amber-300/30 text-amber-200 text-xs font-bold px-3 py-1 rounded-full">
+        <div className="relative z-10 space-y-1.5 sm:space-y-2 max-w-xl">
+          <span className="inline-flex items-center space-x-1.5 bg-amber-500/20 border border-amber-300/30 text-amber-200 text-[11px] sm:text-xs font-bold px-3 py-1 rounded-full">
             <Sparkles className="w-3.5 h-3.5" />
             <span>Gerakan Demak Bersih &amp; Hijau</span>
           </span>
-          <h2 className="text-2xl font-extrabold">Tukar Sampah Terpilah Menjadi Tabungan Berkah</h2>
-          <p className="text-xs sm:text-sm text-emerald-100">
+          <h2 className="text-lg sm:text-2xl font-extrabold leading-snug">
+            Tukar Sampah Terpilah Menjadi Tabungan Berkah
+          </h2>
+          <p className="text-xs sm:text-sm text-emerald-100 leading-relaxed">
             Temukan lokasi TPA, TPS 3R, dan Bank Sampah mitra resmi DLH di Kabupaten Demak lengkap
             dengan jam layanan dan kapasitas tersedia.
           </p>
         </div>
-        <div className="relative z-10 bg-white/95 rounded-2xl p-3 shadow-md">
+        <div className="hidden md:block relative z-10 bg-white/95 rounded-2xl p-3 shadow-md">
           <SortedBinsIllustration className="w-64 h-24" />
         </div>
       </div>
 
       {/* LIVE PUBLIC FLEET PROGRESS (WITHOUT DRIVER PERSONAL DATA) */}
-      <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-xs space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center space-x-2.5">
+      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-stone-200/80 shadow-xs space-y-3 min-w-0 overflow-hidden">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center space-x-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-emerald-50 text-[#10B981] flex items-center justify-center shrink-0">
               <Truck className="w-4 h-4" />
             </div>
-            <div>
-              <h3 className="text-sm font-extrabold text-[#1E293B]">
-                Pantauan Armada Angkut Sampah Live
+            <div className="min-w-0">
+              <h3 className="text-sm font-extrabold text-[#1E293B] truncate">
+                Pantauan Armada Angkut Live
               </h3>
-              <p className="text-[11px] text-stone-500">
-                Informasi rute dan tahap pengangkutan armada DLH yang sedang bertugas
+              <p className="text-[11px] text-stone-500 truncate">
+                Rute &amp; tahap pengangkutan armada DLH yang sedang bertugas
               </p>
             </div>
           </div>
-          <span className="text-[11px] font-bold bg-emerald-50 text-[#064E3B] px-3 py-1 rounded-full border border-emerald-200 self-start sm:self-auto">
-            {activeTrips.length} Armada Aktif
+          <span className="text-[11px] font-bold bg-emerald-50 text-[#064E3B] px-2.5 sm:px-3 py-1 rounded-full border border-emerald-200 shrink-0">
+            {activeTrips.length} Aktif
           </span>
         </div>
 
@@ -741,11 +962,11 @@ export const CitizenPortal: React.FC = () => {
             Saat ini belum ada armada yang sedang dalam perjalanan aktif.
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="flex overflow-x-auto snap-x snap-mandatory gap-3 pb-1 md:grid md:grid-cols-2 lg:grid-cols-3 md:overflow-visible">
             {activeTrips.map((trip) => (
               <div
                 key={trip.driver_id}
-                className="p-4 rounded-2xl bg-gradient-to-b from-white to-emerald-50/40 border border-emerald-200/90 shadow-2xs space-y-3"
+                className="min-w-[270px] sm:min-w-[300px] md:min-w-0 snap-start shrink-0 p-4 rounded-2xl bg-gradient-to-b from-white to-emerald-50/40 border border-emerald-200/90 shadow-2xs space-y-3"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
@@ -781,20 +1002,73 @@ export const CitizenPortal: React.FC = () => {
         )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-white rounded-2xl border border-stone-200/80 shadow-xs overflow-hidden flex flex-col">
-          <div className="p-5 border-b border-stone-100 flex items-center justify-between">
+      {/* MOBILE VIEW SWITCHER: PETA VS DAFTAR */}
+      <div className="lg:hidden grid grid-cols-2 bg-white p-1.5 rounded-2xl border border-stone-200 shadow-2xs">
+        <button
+          type="button"
+          onClick={() => setMobileMapView('map')}
+          className={`py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+            mobileMapView === 'map'
+              ? 'bg-[#064E3B] text-white shadow-xs'
+              : 'text-stone-600 hover:bg-stone-50'
+          }`}
+        >
+          <MapPin className="w-3.5 h-3.5" />
+          <span>Peta Interaktif</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileMapView('list')}
+          className={`py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+            mobileMapView === 'list'
+              ? 'bg-[#064E3B] text-white shadow-xs'
+              : 'text-stone-600 hover:bg-stone-50'
+          }`}
+        >
+          <List className="w-3.5 h-3.5" />
+          <span>Daftar Lokasi ({facilities.length})</span>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 min-w-0">
+        <div
+          className={`lg:col-span-2 min-w-0 bg-white rounded-2xl border border-stone-200/80 shadow-xs overflow-hidden flex-col ${
+            mobileMapView === 'map' ? 'flex' : 'hidden lg:flex'
+          }`}
+        >
+          <div className="p-4 sm:p-5 border-b border-stone-100 flex items-center justify-between gap-3">
             <div>
-              <h3 className="text-base font-extrabold text-[#1E293B]">
+              <h3 className="text-sm sm:text-base font-extrabold text-[#1E293B]">
                 Peta Lokasi TPA / TPS 3R / Bank Sampah Demak
               </h3>
               <p className="text-xs text-stone-500">
-                Klik titik fasilitas untuk melihat jenis sampah diterima &amp; kapasitas tersedia
+                Ketuk titik atau pilih lokasi di bawah untuk melihat detail &amp; kapasitas
               </p>
             </div>
-            <span className="text-xs font-bold bg-emerald-50 text-[#064E3B] px-3 py-1 rounded-full border border-emerald-200">
-              {facilities.length} Lokasi Aktif
+            <span className="text-[11px] sm:text-xs font-bold bg-emerald-50 text-[#064E3B] px-2.5 sm:px-3 py-1 rounded-full border border-emerald-200 shrink-0">
+              {facilities.length} Lokasi
             </span>
+          </div>
+
+          {/* MOBILE QUICK FACILITY PILLS */}
+          <div className="lg:hidden flex overflow-x-auto gap-2 px-3.5 py-2.5 bg-stone-50/90 border-b border-stone-100">
+            {facilities.map((f) => {
+              const isSelected = activeFacility?.id === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setSelectedFacilityId(f.id)}
+                  className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold border active:scale-95 transition cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#064E3B] text-white border-[#064E3B] shadow-xs'
+                      : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-100'
+                  }`}
+                >
+                  {f.district} • {f.name.split(' ').slice(0, 2).join(' ')}
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex-1 flex flex-col">
@@ -815,12 +1089,12 @@ export const CitizenPortal: React.FC = () => {
                     Menerima: <b className="text-stone-700">{activeFacility.accepted_wastes}</b>
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
                   <a
                     href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(activeFacility.coords)}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="bg-white hover:bg-stone-100 text-[#064E3B] border border-stone-200 font-bold text-xs px-3.5 py-2.5 rounded-xl inline-flex items-center gap-1.5 shadow-2xs transition-colors"
+                    className="bg-white hover:bg-stone-100 text-[#064E3B] border border-stone-200 font-bold text-xs px-3.5 py-3 sm:py-2.5 rounded-xl inline-flex items-center justify-center gap-1.5 shadow-2xs active:scale-95 transition"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     <span>Google Maps</span>
@@ -830,7 +1104,7 @@ export const CitizenPortal: React.FC = () => {
                       setFacilityId(String(activeFacility.id));
                       setActiveMenu('public-deposit');
                     }}
-                    className="bg-[#D97706] hover:bg-amber-600 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-xs cursor-pointer"
+                    className="bg-[#D97706] hover:bg-amber-600 text-white font-bold text-xs px-4 py-3 sm:py-2.5 rounded-xl shadow-xs active:scale-95 transition cursor-pointer"
                   >
                     Setor ke Lokasi Ini →
                   </button>
@@ -841,7 +1115,11 @@ export const CitizenPortal: React.FC = () => {
         </div>
 
         {/* DIRECTORY LIST */}
-        <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-xs space-y-4">
+        <div
+          className={`min-w-0 bg-white rounded-2xl p-4 sm:p-5 border border-stone-200/80 shadow-xs space-y-4 ${
+            mobileMapView === 'list' ? 'block' : 'hidden lg:block'
+          }`}
+        >
           <h3 className="text-base font-extrabold text-[#1E293B]">Direktori Fasilitas Demak</h3>
           <div className="space-y-3">
             {facilities.map((f) => {
@@ -850,8 +1128,11 @@ export const CitizenPortal: React.FC = () => {
               return (
                 <div
                   key={f.id}
-                  onClick={() => setSelectedFacilityId(f.id)}
-                  className={`p-3.5 rounded-2xl border cursor-pointer transition-all ${
+                  onClick={() => {
+                    setSelectedFacilityId(f.id);
+                    setMobileMapView('map');
+                  }}
+                  className={`p-3.5 rounded-2xl border cursor-pointer active:scale-[0.98] transition-all ${
                     activeFacility?.id === f.id
                       ? 'border-[#10B981] bg-emerald-50/60'
                       : 'border-stone-200/80 hover:border-stone-300 bg-[#FAFAF9]'
@@ -865,15 +1146,20 @@ export const CitizenPortal: React.FC = () => {
                   </div>
                   <h4 className="font-bold text-xs text-[#1E293B] mt-1.5">{f.name}</h4>
                   <p className="text-[11px] text-stone-500 mt-0.5">{f.address}</p>
-                  <p
-                    className={`text-[11px] font-semibold mt-1 ${
-                      isOverload ? 'text-red-600' : 'text-[#10B981]'
-                    }`}
-                  >
-                    {isOverload
-                      ? `Status: OVERLOAD (+${(f.current_load_ton - f.capacity_ton).toFixed(1)} Ton)`
-                      : `Kapasitas Tersedia: ${available} Ton`}
-                  </p>
+                  <div className="flex items-center justify-between gap-2 mt-1.5">
+                    <p
+                      className={`text-[11px] font-semibold ${
+                        isOverload ? 'text-red-600' : 'text-[#10B981]'
+                      }`}
+                    >
+                      {isOverload
+                        ? `Status: OVERLOAD (+${(f.current_load_ton - f.capacity_ton).toFixed(1)} Ton)`
+                        : `Kapasitas Tersedia: ${available} Ton`}
+                    </p>
+                    <span className="lg:hidden text-[11px] font-bold text-[#064E3B]">
+                      Lihat di Peta →
+                    </span>
+                  </div>
                 </div>
               );
             })}

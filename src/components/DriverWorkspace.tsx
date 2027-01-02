@@ -151,22 +151,57 @@ export const DriverWorkspace: React.FC = () => {
 
   if (activeMenu === 'driver-history') {
     return (
-      <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs space-y-4">
-        <div className="flex items-center justify-between">
+      <div className="bg-white rounded-2xl p-4 sm:p-6 border border-stone-200/80 shadow-xs space-y-4">
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg font-extrabold text-[#1E293B]">
+            <h2 className="text-base sm:text-lg font-extrabold text-[#1E293B]">
               Riwayat Ritase Pribadi ({activeDriver?.name || 'Driver'})
             </h2>
             <p className="text-xs text-stone-500">
               Daftar pengangkutan yang telah diselesaikan dan tersinkron ke Dashboard Admin DLH
             </p>
           </div>
-          <span className="text-xs font-bold bg-emerald-50 text-[#064E3B] px-3 py-1 rounded-full border border-emerald-200">
+          <span className="text-xs font-bold bg-emerald-50 text-[#064E3B] px-3 py-1 rounded-full border border-emerald-200 shrink-0">
             {driverTrips.length} Ritase
           </span>
         </div>
 
-        <div className="overflow-x-auto rounded-2xl border border-stone-200">
+        {/* MOBILE CARD LIST */}
+        <div className="md:hidden space-y-3">
+          {driverTrips.length === 0 ? (
+            <div className="py-8 text-center text-xs text-stone-400 bg-[#FAFAF9] rounded-2xl border border-stone-200/80">
+              Belum ada riwayat ritase hari ini.
+            </div>
+          ) : (
+            driverTrips.map((t) => (
+              <div
+                key={t.id}
+                className="p-4 rounded-2xl bg-[#FAFAF9] border border-stone-200/80 space-y-2.5 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-extrabold text-[#064E3B]">{t.ticket_code}</span>
+                  <span className="bg-emerald-100 text-emerald-900 px-2.5 py-0.5 rounded-full text-[10px] font-bold">
+                    {t.status}
+                  </span>
+                </div>
+                <p className="font-bold text-[#1E293B] leading-snug">
+                  {t.origin_location} → {t.destination}
+                </p>
+                <div className="flex items-center justify-between text-[11px] text-stone-500 pt-1 border-t border-stone-200/70">
+                  <span>
+                    {t.waste_type_name} • {t.transport_date}
+                  </span>
+                  <span className="text-sm font-extrabold text-[#1E293B]">
+                    {Number(t.weight_kg).toLocaleString('id-ID')} kg
+                  </span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* DESKTOP TABLE */}
+        <div className="hidden md:block overflow-x-auto rounded-2xl border border-stone-200">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-stone-50 border-b border-stone-200 text-[11px] font-bold uppercase text-stone-500">
@@ -288,7 +323,7 @@ export const DriverWorkspace: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
           {TRIP_STEPS.map((item) => {
             const StepIcon = item.Icon;
             const isCompleted = currentStep > item.step || (currentStep === 4 && item.step === 4);
@@ -301,7 +336,7 @@ export const DriverWorkspace: React.FC = () => {
                 key={item.step}
                 disabled={isDriverInactive}
                 onClick={() => handleSelectStep(item.step, item.title)}
-                className={`group relative p-4 rounded-2xl border text-left transition-all duration-200 ${
+                className={`group relative p-3.5 sm:p-4 rounded-2xl border text-left transition-all duration-200 active:scale-[0.98] ${
                   isDriverInactive ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:-translate-y-0.5'
                 } ${
                   isCurrent
@@ -367,6 +402,25 @@ export const DriverWorkspace: React.FC = () => {
             );
           })}
         </div>
+
+        {/* MOBILE 1-TAP NEXT STAGE ACTION */}
+        {!isDriverInactive && currentStep < 4 && (
+          <button
+            type="button"
+            onClick={() => {
+              const target = TRIP_STEPS[currentStep] || TRIP_STEPS[0];
+              void handleSelectStep(target.step, target.title);
+            }}
+            className="sm:hidden w-full py-3.5 px-4 rounded-2xl bg-[#D97706] hover:bg-amber-600 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all cursor-pointer"
+          >
+            <span>
+              {currentStep === 0
+                ? 'Mulai Perjalanan: Tahap 1 (Menuju Lokasi)'
+                : `Lanjut Tahap ${currentStep + 1}: ${TRIP_STEPS[currentStep]?.title}`}
+            </span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
       {/* FLEET CARD & QUICK INPUT */}
@@ -411,13 +465,18 @@ export const DriverWorkspace: React.FC = () => {
             </div>
           </div>
 
-          <button
-            onClick={() => showToast(`Navigasi diarahkan ke ${destination}`)}
-            className="w-full py-3 bg-white text-[#064E3B] hover:bg-emerald-50 font-extrabold text-xs rounded-2xl flex items-center justify-center space-x-2 transition-colors cursor-pointer"
+          <a
+            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+              selectedFacility?.coords || destination
+            )}`}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => showToast(`Membuka navigasi ke ${destination}`)}
+            className="w-full py-3.5 bg-white text-[#064E3B] hover:bg-emerald-50 font-extrabold text-xs rounded-2xl flex items-center justify-center space-x-2 transition-all active:scale-[0.98] cursor-pointer"
           >
             <Navigation className="w-4 h-4" />
             <span>Navigasi Jembatan Timbang</span>
-          </button>
+          </a>
         </div>
 
         {/* QUICK WEIGHT FORM */}
@@ -495,40 +554,50 @@ export const DriverWorkspace: React.FC = () => {
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                 <label className="font-bold text-stone-700">Berat Bersih Sampah (Kg)</label>
-                <div className="flex space-x-2">
+                <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
                     onClick={() => addPreset(500)}
-                    className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] font-bold text-[11px] rounded-lg border border-emerald-200 cursor-pointer"
+                    className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] font-bold text-[11px] rounded-xl border border-emerald-200 active:scale-95 transition cursor-pointer"
                   >
                     +500 kg
                   </button>
                   <button
                     type="button"
                     onClick={() => addPreset(1000)}
-                    className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] font-bold text-[11px] rounded-lg border border-emerald-200 cursor-pointer"
+                    className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] font-bold text-[11px] rounded-xl border border-emerald-200 active:scale-95 transition cursor-pointer"
                   >
                     +1000 kg
                   </button>
                   <button
                     type="button"
                     onClick={() => addPreset(2500)}
-                    className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-[#D97706] font-bold text-[11px] rounded-lg border border-amber-200 cursor-pointer"
+                    className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-[#D97706] font-bold text-[11px] rounded-xl border border-amber-200 active:scale-95 transition cursor-pointer"
                   >
                     +2500 kg
                   </button>
+                  {weightKg && (
+                    <button
+                      type="button"
+                      onClick={() => setWeightKg('')}
+                      className="px-2.5 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-600 font-bold text-[11px] rounded-xl active:scale-95 transition cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  )}
                 </div>
               </div>
               <div className="relative">
                 <Scale className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="number"
+                  inputMode="decimal"
                   min="1"
                   required
                   value={weightKg}
                   onChange={(e) => setWeightKg(e.target.value)}
                   placeholder="Masukkan berat dalam kg (cth: 3500)"
-                  className="w-full pl-10 pr-12 py-3 bg-[#FAFAF9] border border-stone-200 rounded-xl text-sm font-extrabold text-[#1E293B]"
+                  className="w-full pl-10 pr-12 py-3.5 bg-[#FAFAF9] border border-stone-200 rounded-xl text-sm font-extrabold text-[#1E293B]"
                 />
                 <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-stone-400">
                   KG
@@ -576,6 +645,7 @@ export const DriverWorkspace: React.FC = () => {
                   <input
                     type="file"
                     accept="image/*"
+                    capture="environment"
                     onChange={handlePhotoChange}
                     className="hidden"
                   />

@@ -878,6 +878,10 @@ app.post(
   '/api/auth/change-password',
   requireAuth,
   wrapAsync(async (req, res) => {
+    if (req.user?.role === 'ADMIN') {
+      res.status(403).json({ error: 'Fitur ganti password dinonaktifkan untuk akun Admin.' });
+      return;
+    }
     const parsed = changePasswordSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data password tidak valid.' });
