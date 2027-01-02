@@ -115,6 +115,7 @@ export interface Deposit {
   status: string;
   notes: string;
   proof_image?: string | null;
+  rejection_reason?: string | null;
 }
 
 export interface Withdrawal {

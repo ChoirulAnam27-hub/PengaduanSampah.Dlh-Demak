@@ -116,21 +116,29 @@ export const depositSchema = z.object({
   deposit_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   notes: z.string().trim().max(500).optional(),
   proof_image: z
-    .string()
+    .string({ error: 'Foto bukti setoran wajib diunggah.' })
+    .min(1, 'Foto bukti setoran wajib diunggah.')
     .max(2_500_000, 'Ukuran foto terlalu besar (maks ~1.5MB).')
     .refine(
-      (val) => !val || val.startsWith('data:image/'),
+      (val) => val.startsWith('data:image/'),
       'Format bukti harus berupa gambar.'
-    )
-    .optional()
-    .nullable(),
+    ),
 });
 
-export const patchDepositStatusSchema = z.object({
-  status: z.enum(['Tercatat', 'Terverifikasi', 'Selesai', 'Ditolak'], {
-    error: 'Status setoran tidak valid (pilih Tercatat, Terverifikasi, Selesai, atau Ditolak).',
-  }),
-});
+export const patchDepositStatusSchema = z
+  .object({
+    status: z.enum(['Tercatat', 'Terverifikasi', 'Selesai', 'Ditolak'], {
+      error: 'Status setoran tidak valid (pilih Tercatat, Terverifikasi, Selesai, atau Ditolak).',
+    }),
+    rejection_reason: z.string().trim().max(500).optional(),
+  })
+  .refine(
+    (data) => data.status !== 'Ditolak' || (Boolean(data.rejection_reason) && data.rejection_reason!.trim().length > 0),
+    {
+      message: 'Alasan penolakan wajib diisi jika setoran ditolak.',
+      path: ['rejection_reason'],
+    }
+  );
 
 export const createWithdrawalSchema = z.object({
   facility_id: z.coerce.number().int().positive('Fasilitas Bank Sampah wajib dipilih.'),

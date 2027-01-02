@@ -76,6 +76,12 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
     citizenName: string;
     url: string;
   } | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<{
+    id: number;
+    code: string;
+    citizenName: string;
+  } | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -83,6 +89,7 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
       setResetTarget(null);
       setConfirmAction(null);
       setPreviewPhoto(null);
+      setRejectTarget(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -105,10 +112,10 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
     }
   };
 
-  const runDepositStatusChange = async (id: number, nextStatus: string) => {
+  const runDepositStatusChange = async (id: number, nextStatus: string, rejectionReason?: string) => {
     setProcessingKey(`dep-${id}`);
     try {
-      await updateDepositStatus(id, nextStatus);
+      await updateDepositStatus(id, nextStatus, rejectionReason);
     } finally {
       setProcessingKey(null);
     }
@@ -116,15 +123,8 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
 
   const requestDepositStatusChange = (id: number, code: string, citizenName: string, nextStatus: string) => {
     if (nextStatus === 'Ditolak') {
-      setConfirmAction({
-        title: `Tolak Setoran ${code}?`,
-        description: `Setoran atas nama ${citizenName} tidak akan dihitung ke saldo tabungan warga dan tercatat permanen di Audit Trail.`,
-        confirmLabel: 'Ya, Tolak Setoran',
-        tone: 'rose',
-        onConfirm: async () => {
-          await runDepositStatusChange(id, 'Ditolak');
-        },
-      });
+      setRejectTarget({ id, code, citizenName });
+      setRejectReason('');
       return;
     }
     void runDepositStatusChange(id, nextStatus);
@@ -1080,6 +1080,11 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
                       <td className="py-3 px-4">
                         <div className="font-bold text-[#1E293B]">{dep.citizen_name}</div>
                         <div className="text-[11px] text-stone-500">{dep.facility_name}</div>
+                        {dep.status === 'Ditolak' && dep.rejection_reason && (
+                          <div className="mt-1 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">
+                            Alasan: {dep.rejection_reason}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4">{dep.waste_category}</td>
                       <td className="py-3 px-4 text-right font-bold">{dep.weight_kg} kg</td>
@@ -1185,6 +1190,76 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
       {/* MODAL RESET PASSWORD OLEH ADMIN */}
       {resetPasswordModal}
       {confirmActionModal}
+
+      {rejectTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setRejectTarget(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-extrabold text-[#1E293B] text-base">
+                  Tolak Setoran {rejectTarget.code}?
+                </h3>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  Atas nama <span className="font-semibold text-stone-700">{rejectTarget.citizenName}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="p-1.5 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
+                aria-label="Tutup modal penolakan"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-stone-700 mb-1.5">
+                Alasan Penolakan <span className="text-rose-600">*</span>
+              </label>
+              <textarea
+                rows={3}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Misal: Foto tidak jelas / sampah tidak sesuai kategori / berat tidak sesuai"
+                className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/30"
+                autoFocus
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-stone-600 hover:bg-stone-100 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={!rejectReason.trim() || processingKey === `dep-${rejectTarget.id}`}
+                onClick={async () => {
+                  const target = rejectTarget;
+                  const reason = rejectReason.trim();
+                  if (!reason) return;
+                  await runDepositStatusChange(target.id, 'Ditolak', reason);
+                  setRejectTarget(null);
+                  setRejectReason('');
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50 cursor-pointer"
+              >
+                Ya, Tolak Setoran
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {previewPhoto && (
         <div

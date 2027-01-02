@@ -113,7 +113,7 @@ interface SimpahContextValue {
     notes?: string;
     proof_image?: string | null;
   }) => Promise<boolean>;
-  updateDepositStatus: (id: number, status: string) => Promise<boolean>;
+  updateDepositStatus: (id: number, status: string, rejectionReason?: string) => Promise<boolean>;
   createWasteType: (payload: Omit<WasteType, 'id'>) => Promise<boolean>;
   updateWasteType: (id: number, payload: Omit<WasteType, 'id'>) => Promise<boolean>;
   deleteWasteType: (id: number) => Promise<boolean>;
@@ -881,13 +881,19 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const updateDepositStatus = useCallback(
-    async (id: number, status: string) => {
+    async (id: number, status: string, rejectionReason?: string) => {
       try {
         const res = await authFetch(`/api/deposits/${id}/status`, {
           method: 'PATCH',
-          body: JSON.stringify({ status }),
+          body: JSON.stringify({
+            status,
+            ...(rejectionReason !== undefined ? { rejection_reason: rejectionReason } : {}),
+          }),
         });
-        if (!res.ok) throw new Error('Gagal mengubah status setoran.');
+        if (!res.ok) {
+          const data = await res.json().catch(() => null);
+          throw new Error(data?.error || 'Gagal mengubah status setoran.');
+        }
         const updated: Deposit = await res.json();
         setDeposits((prev) => prev.map((d) => (d.id === id ? updated : d)));
         const facRes = await authFetch('/api/facilities');

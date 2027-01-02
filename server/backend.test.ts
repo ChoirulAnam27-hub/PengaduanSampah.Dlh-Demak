@@ -17,7 +17,11 @@ describe('SIMPAH Backend Zod Validation Schemas', () => {
   it('menolak status setoran tidak valid pada PATCH /api/deposits/:id/status', () => {
     assert.equal(patchDepositStatusSchema.safeParse({ status: 'StatusNgawur' }).success, false);
     assert.equal(patchDepositStatusSchema.safeParse({ status: 'Selesai' }).success, true);
-    assert.equal(patchDepositStatusSchema.safeParse({ status: 'Ditolak' }).success, true);
+    assert.equal(patchDepositStatusSchema.safeParse({ status: 'Ditolak' }).success, false);
+    assert.equal(
+      patchDepositStatusSchema.safeParse({ status: 'Ditolak', rejection_reason: 'Sampah tidak sesuai' }).success,
+      true
+    );
   });
 
   it('menolak volume negatif atau persentase > 100 pada PATCH /api/facilities/:id', () => {

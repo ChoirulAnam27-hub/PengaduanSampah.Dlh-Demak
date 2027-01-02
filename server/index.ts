@@ -2423,6 +2423,8 @@ app.patch(
     }
 
     const nextStatus = parsed.data.status;
+    const rejectionReason =
+      nextStatus === 'Ditolak' ? String(parsed.data.rejection_reason || '').trim() : null;
     const updatedDeposit = await withTransaction(async (conn) => {
       const [existing] = await conn.execute<RowDataPacket[]>(
         'SELECT id, deposit_code, facility_id, weight_kg, status FROM deposits WHERE id = ? FOR UPDATE',
@@ -2432,12 +2434,18 @@ app.patch(
         throw new HttpError(404, 'Data setoran tidak ditemukan.');
       }
 
-      await conn.execute('UPDATE deposits SET status = ? WHERE id = ?', [nextStatus, id]);
+      await conn.execute('UPDATE deposits SET status = ?, rejection_reason = ? WHERE id = ?', [
+        nextStatus,
+        rejectionReason,
+        id,
+      ]);
       await logAudit(
         req.user,
         'VERIFIKASI_SETORAN',
         String(existing[0].deposit_code || `Setoran #${id}`),
-        `Status diubah menjadi ${nextStatus}`,
+        rejectionReason
+          ? `Status diubah menjadi ${nextStatus} (Alasan: ${rejectionReason})`
+          : `Status diubah menjadi ${nextStatus}`,
         conn
       );
 

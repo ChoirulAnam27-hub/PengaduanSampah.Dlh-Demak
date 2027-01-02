@@ -161,6 +161,10 @@ export const CitizenPortal: React.FC = () => {
       showToast('Lengkapi nama penyetor dan berat sampah (kg)!', 'error');
       return;
     }
+    if (!proofImage) {
+      showToast('Foto sampah / bukti setoran wajib diunggah!', 'error');
+      return;
+    }
 
     setIsDepositing(true);
     try {
@@ -386,7 +390,8 @@ export const CitizenPortal: React.FC = () => {
 
             <div>
               <label className="block font-bold text-stone-700 mb-1.5">
-                Foto Sampah / Bukti Setoran (Opsional, Maks 1.5 MB)
+                Foto Sampah / Bukti Setoran <span className="text-rose-600">*</span>{' '}
+                <span className="text-xs font-normal text-stone-500">(Wajib, Maks 1.5 MB)</span>
               </label>
               {!proofImage ? (
                 <label className="flex items-center justify-center gap-2.5 w-full bg-[#FAFAF9] hover:bg-emerald-50/50 border-2 border-dashed border-stone-300 hover:border-emerald-400 rounded-xl px-4 py-4 cursor-pointer transition">
