@@ -234,6 +234,7 @@ export async function initDatabase(): Promise<Pool> {
   await ensureColumnExists('drivers', 'user_id', 'INT NULL');
   await ensureColumnExists('deposits', 'user_id', 'INT NULL');
   await ensureColumnExists('deposits', 'waste_type_id', 'INT NULL');
+  await ensureColumnExists('deposits', 'proof_image', 'MEDIUMTEXT NULL');
   await ensureColumnExists('transportations', 'facility_id', 'INT NULL');
   await ensureColumnExists('transportations', 'proof_image', 'MEDIUMTEXT NULL');
 

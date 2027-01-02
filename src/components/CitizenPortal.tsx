@@ -16,6 +16,8 @@ import {
   ArrowUpRight,
   ArrowDownLeft,
   Search,
+  Camera,
+  X,
 } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 import { EcoHeroPatternSVG, SortedBinsIllustration } from './EcoIllustrations';
@@ -32,6 +34,7 @@ export const CitizenPortal: React.FC = () => {
   const [wasteCategory, setWasteCategory] = useState<string>(wasteTypes[0]?.name || '');
   const [weightKg, setWeightKg] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
+  const [proofImage, setProofImage] = useState<string | null>(null);
   const [withdrawAmount, setWithdrawAmount] = useState<string>('');
   const [withdrawMethod, setWithdrawMethod] = useState<'TUNAI' | 'TRANSFER'>('TUNAI');
   const [withdrawAccount, setWithdrawAccount] = useState<string>('');
@@ -168,15 +171,39 @@ export const CitizenPortal: React.FC = () => {
         weight_kg: Number(weightKg),
         estimated_value_idr: estimatedValue,
         notes,
+        proof_image: proofImage,
       });
 
       if (ok) {
         setWeightKg('');
         setNotes('');
+        setProofImage(null);
       }
     } finally {
       setIsDepositing(false);
     }
+  };
+
+  const handleProofImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('File harus berupa gambar (JPG, PNG, WEBP).', 'error');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 1.5 * 1024 * 1024) {
+      showToast('Ukuran foto maksimal 1.5 MB.', 'error');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setProofImage(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const addWeightPreset = (kg: number) => {
@@ -355,6 +382,42 @@ export const CitizenPortal: React.FC = () => {
                 placeholder="Misal: Botol PET sudah bersih & dipress"
                 className="w-full bg-[#FAFAF9] border border-stone-200 rounded-xl px-3.5 py-2.5"
               />
+            </div>
+
+            <div>
+              <label className="block font-bold text-stone-700 mb-1.5">
+                Foto Sampah / Bukti Setoran (Opsional, Maks 1.5 MB)
+              </label>
+              {!proofImage ? (
+                <label className="flex items-center justify-center gap-2.5 w-full bg-[#FAFAF9] hover:bg-emerald-50/50 border-2 border-dashed border-stone-300 hover:border-emerald-400 rounded-xl px-4 py-4 cursor-pointer transition">
+                  <Camera className="w-5 h-5 text-emerald-700" />
+                  <span className="text-xs sm:text-sm font-semibold text-stone-600">
+                    Pilih atau Ambil Foto Sampah
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleProofImageChange}
+                    className="hidden"
+                  />
+                </label>
+              ) : (
+                <div className="relative inline-block">
+                  <img
+                    src={proofImage}
+                    alt="Preview bukti setoran"
+                    className="h-32 w-auto rounded-xl border border-stone-200 object-cover shadow-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setProofImage(null)}
+                    title="Hapus foto"
+                    className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center shadow hover:bg-rose-700 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

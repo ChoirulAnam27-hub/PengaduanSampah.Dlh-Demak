@@ -15,6 +15,7 @@ import {
   Wand2,
   AlertTriangle,
   Power,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { useSimpah } from '../context/SimpahContext';
 
@@ -70,12 +71,18 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
   const [processingKey, setProcessingKey] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<ConfirmActionState | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [previewPhoto, setPreviewPhoto] = useState<{
+    code: string;
+    citizenName: string;
+    url: string;
+  } | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       setResetTarget(null);
       setConfirmAction(null);
+      setPreviewPhoto(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -1107,6 +1114,23 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center justify-center space-x-1">
+                          {dep.proof_image && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewPhoto({
+                                  code: dep.deposit_code,
+                                  citizenName: dep.citizen_name,
+                                  url: dep.proof_image!,
+                                })
+                              }
+                              title="Lihat Foto Setoran"
+                              aria-label={`Lihat foto setoran ${dep.deposit_code}`}
+                              className="p-1.5 rounded-lg text-sky-700 hover:bg-sky-100 cursor-pointer"
+                            >
+                              <ImageIcon className="w-4 h-4" />
+                            </button>
+                          )}
                           {dep.status === 'Tercatat' ? (
                             <>
                               <button
@@ -1161,6 +1185,42 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
       {/* MODAL RESET PASSWORD OLEH ADMIN */}
       {resetPasswordModal}
       {confirmActionModal}
+
+      {previewPhoto && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPreviewPhoto(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl border border-stone-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-stone-100">
+              <div>
+                <h3 className="font-extrabold text-[#1E293B] text-sm">
+                  Foto Bukti Setoran {previewPhoto.code}
+                </h3>
+                <p className="text-xs text-stone-500">Warga: {previewPhoto.citizenName}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewPhoto(null)}
+                className="p-1.5 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
+                aria-label="Tutup preview foto"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 bg-stone-50 flex items-center justify-center">
+              <img
+                src={previewPhoto.url}
+                alt={`Bukti setoran ${previewPhoto.code}`}
+                className="max-h-[70vh] w-auto rounded-2xl object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

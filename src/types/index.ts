@@ -114,6 +114,7 @@ export interface Deposit {
   deposit_date: string;
   status: string;
   notes: string;
+  proof_image?: string | null;
 }
 
 export interface Withdrawal {

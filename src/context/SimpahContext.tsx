@@ -111,6 +111,7 @@ interface SimpahContextValue {
     estimated_value_idr: number;
     deposit_date?: string;
     notes?: string;
+    proof_image?: string | null;
   }) => Promise<boolean>;
   updateDepositStatus: (id: number, status: string) => Promise<boolean>;
   createWasteType: (payload: Omit<WasteType, 'id'>) => Promise<boolean>;

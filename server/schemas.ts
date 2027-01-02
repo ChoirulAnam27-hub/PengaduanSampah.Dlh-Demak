@@ -115,6 +115,15 @@ export const depositSchema = z.object({
   estimated_value_idr: z.coerce.number().min(0).max(100000000).optional(),
   deposit_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   notes: z.string().trim().max(500).optional(),
+  proof_image: z
+    .string()
+    .max(2_500_000, 'Ukuran foto terlalu besar (maks ~1.5MB).')
+    .refine(
+      (val) => !val || val.startsWith('data:image/'),
+      'Format bukti harus berupa gambar.'
+    )
+    .optional()
+    .nullable(),
 });
 
 export const patchDepositStatusSchema = z.object({

@@ -2324,7 +2324,7 @@ app.post(
       return;
     }
 
-    const { citizen_name, facility_id, waste_category, weight_kg, deposit_date, notes } =
+    const { citizen_name, facility_id, waste_category, weight_kg, deposit_date, notes, proof_image } =
       parsed.data;
 
     const effectiveName = req.user?.role === 'CITIZEN' ? req.user.name : String(citizen_name || '').trim();
@@ -2364,8 +2364,8 @@ app.post(
 
       const [result] = await conn.execute<ResultSetHeader>(
         `INSERT INTO deposits
-          (deposit_code, user_id, citizen_name, facility_id, waste_type_id, waste_category, weight_kg, estimated_value_idr, deposit_date, status, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (deposit_code, user_id, citizen_name, facility_id, waste_type_id, waste_category, weight_kg, estimated_value_idr, deposit_date, status, notes, proof_image)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           deposit_code,
           effectiveUserId,
@@ -2378,6 +2378,7 @@ app.post(
           dateStr,
           'Tercatat',
           notes || '',
+          proof_image || null,
         ]
       );
 
