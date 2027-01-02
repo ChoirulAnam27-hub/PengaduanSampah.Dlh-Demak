@@ -27,6 +27,7 @@ type ConfirmActionState = {
   onConfirm: () => Promise<void>;
 };
 
+
 export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdrawals' | 'resets' }> = ({
   initialTab = 'deposits',
 }) => {
@@ -320,11 +321,10 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
 
   const resetRequestsCard = (
     <div
-      className={`bg-white rounded-2xl p-6 border shadow-xs space-y-4 ${
-        pendingResetRequests.length > 0
+      className={`bg-white rounded-2xl p-6 border shadow-xs space-y-4 ${pendingResetRequests.length > 0
           ? 'border-amber-300 ring-1 ring-amber-200'
           : 'border-stone-200/80'
-      }`}
+        }`}
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -399,13 +399,12 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
                   <td className="py-3 px-4 text-stone-600">{req.notes || '-'}</td>
                   <td className="py-3 px-4 text-center">
                     <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                        req.status === 'Disetujui'
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${req.status === 'Disetujui'
                           ? 'bg-emerald-100 text-emerald-900'
                           : req.status === 'Ditolak'
-                          ? 'bg-red-100 text-red-900'
-                          : 'bg-amber-100 text-amber-900'
-                      }`}
+                            ? 'bg-red-100 text-red-900'
+                            : 'bg-amber-100 text-amber-900'
+                        }`}
                     >
                       {req.status}
                     </span>
@@ -533,109 +532,106 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
               filteredCitizenAccounts.map((acc) => {
                 const isInactive = acc.status === 'NONAKTIF';
                 return (
-                <tr key={acc.id} className="hover:bg-emerald-50/30">
-                  <td className="py-3 px-4 font-bold text-[#1E293B]">
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-7 h-7 rounded-xl bg-[#064E3B] text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">
-                        {acc.avatar}
-                      </span>
-                      <span>{acc.name}</span>
-                    </div>
-                  </td>
-                  <td className="py-3 px-4 text-stone-600">{acc.email}</td>
-                  <td className="py-3 px-4 text-center">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                        acc.auth_provider === 'GOOGLE'
-                          ? 'bg-sky-100 text-sky-800'
-                          : 'bg-emerald-100 text-emerald-800'
-                      }`}
-                    >
-                      {acc.auth_provider === 'GOOGLE' ? 'Google' : 'Email'}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4 text-right font-semibold">{acc.depositCount}x</td>
-                  <td className="py-3 px-4 text-right font-semibold">{acc.totalWeight.toFixed(1)} kg</td>
-                  <td className="py-3 px-4 text-right text-stone-600">
-                    Rp {acc.withdrawn.toLocaleString('id-ID')}
-                  </td>
-                  <td className="py-3 px-4 text-right font-extrabold text-[#064E3B]">
-                    Rp {acc.balance.toLocaleString('id-ID')}
-                  </td>
-                  <td className="py-3 px-4 text-center">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                        isInactive
-                          ? 'bg-rose-100 text-rose-800'
-                          : 'bg-emerald-100 text-emerald-800'
-                      }`}
-                    >
-                      {acc.status || 'AKTIF'}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4 text-center">
-                    <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
-                      {acc.auth_provider !== 'GOOGLE' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNewPasswordInput('');
-                            setCopiedPw(false);
-                            setResetTarget({
-                              mode: 'direct',
-                              id: acc.id,
-                              name: acc.name,
-                              email: acc.email,
-                              roleLabel: 'Warga',
-                            });
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] border border-emerald-200 text-[11px] font-bold cursor-pointer"
-                        >
-                          <KeyRound className="w-3 h-3" />
-                          <span>Reset Password</span>
-                        </button>
-                      )}
-                      {(isInactive || (acc.depositCount === 0 && acc.balance === 0)) && (
-                        <button
-                          type="button"
-                          disabled={processingKey === `user-${acc.id}`}
-                          onClick={() => {
-                            if (!isInactive) {
-                              setConfirmAction({
-                                title: `Nonaktifkan Akun ${acc.name}?`,
-                                description: `Warga dengan email ${acc.email} akan langsung keluar dari sesi aktif dan tidak dapat masuk hingga diaktifkan kembali.`,
-                                confirmLabel: 'Ya, Nonaktifkan',
-                                tone: 'rose',
-                                onConfirm: async () => {
-                                  setProcessingKey(`user-${acc.id}`);
-                                  try {
-                                    await toggleCitizenStatus(acc.id, 'NONAKTIF');
-                                  } finally {
-                                    setProcessingKey(null);
-                                  }
-                                },
-                              });
-                            } else {
-                              setProcessingKey(`user-${acc.id}`);
-                              void toggleCitizenStatus(acc.id, 'AKTIF').finally(() =>
-                                setProcessingKey(null)
-                              );
-                            }
-                          }}
-                          title={isInactive ? 'Aktifkan Akun Kembali' : 'Nonaktifkan Akun'}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
-                            isInactive
-                              ? 'bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] border-emerald-200'
-                              : 'bg-amber-50 hover:bg-amber-100 text-[#D97706] border-amber-200'
+                  <tr key={acc.id} className="hover:bg-emerald-50/30">
+                    <td className="py-3 px-4 font-bold text-[#1E293B]">
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-7 h-7 rounded-xl bg-[#064E3B] text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                          {acc.avatar}
+                        </span>
+                        <span>{acc.name}</span>
+                      </div>
+                    </td>
+                    <td className="py-3 px-4 text-stone-600">{acc.email}</td>
+                    <td className="py-3 px-4 text-center">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${acc.auth_provider === 'GOOGLE'
+                            ? 'bg-sky-100 text-sky-800'
+                            : 'bg-emerald-100 text-emerald-800'
                           }`}
-                        >
-                        <Power className="w-3 h-3" />
-                        <span>{isInactive ? 'Aktifkan' : 'Nonaktifkan'}</span>
-                      </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
+                      >
+                        {acc.auth_provider === 'GOOGLE' ? 'Google' : 'Email'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-right font-semibold">{acc.depositCount}x</td>
+                    <td className="py-3 px-4 text-right font-semibold">{acc.totalWeight.toFixed(1)} kg</td>
+                    <td className="py-3 px-4 text-right text-stone-600">
+                      Rp {acc.withdrawn.toLocaleString('id-ID')}
+                    </td>
+                    <td className="py-3 px-4 text-right font-extrabold text-[#064E3B]">
+                      Rp {acc.balance.toLocaleString('id-ID')}
+                    </td>
+                    <td className="py-3 px-4 text-center">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${isInactive
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                      >
+                        {acc.status || 'AKTIF'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-center">
+                      <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
+                        {acc.auth_provider !== 'GOOGLE' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewPasswordInput('');
+                              setCopiedPw(false);
+                              setResetTarget({
+                                mode: 'direct',
+                                id: acc.id,
+                                name: acc.name,
+                                email: acc.email,
+                                roleLabel: 'Warga',
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] border border-emerald-200 text-[11px] font-bold cursor-pointer"
+                          >
+                            <KeyRound className="w-3 h-3" />
+                            <span>Reset Password</span>
+                          </button>
+                        )}
+                        {(isInactive || (acc.depositCount === 0 && acc.balance === 0)) && (
+                          <button
+                            type="button"
+                            disabled={processingKey === `user-${acc.id}`}
+                            onClick={() => {
+                              if (!isInactive) {
+                                setConfirmAction({
+                                  title: `Nonaktifkan Akun ${acc.name}?`,
+                                  description: `Warga dengan email ${acc.email} akan langsung keluar dari sesi aktif dan tidak dapat masuk hingga diaktifkan kembali.`,
+                                  confirmLabel: 'Ya, Nonaktifkan',
+                                  tone: 'rose',
+                                  onConfirm: async () => {
+                                    setProcessingKey(`user-${acc.id}`);
+                                    try {
+                                      await toggleCitizenStatus(acc.id, 'NONAKTIF');
+                                    } finally {
+                                      setProcessingKey(null);
+                                    }
+                                  },
+                                });
+                              } else {
+                                setProcessingKey(`user-${acc.id}`);
+                                void toggleCitizenStatus(acc.id, 'AKTIF').finally(() =>
+                                  setProcessingKey(null)
+                                );
+                              }
+                            }}
+                            title={isInactive ? 'Aktifkan Akun Kembali' : 'Nonaktifkan Akun'}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer disabled:opacity-50 ${isInactive
+                                ? 'bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] border-emerald-200'
+                                : 'bg-amber-50 hover:bg-amber-100 text-[#D97706] border-amber-200'
+                              }`}
+                          >
+                            <Power className="w-3 h-3" />
+                            <span>{isInactive ? 'Aktifkan' : 'Nonaktifkan'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
                 );
               })
             )}
@@ -650,11 +646,10 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
       <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border border-stone-200">
         <div className="flex items-start gap-3">
           <div
-            className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
-              confirmAction.tone === 'rose'
+            className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${confirmAction.tone === 'rose'
                 ? 'bg-rose-50 text-rose-600'
                 : 'bg-emerald-50 text-[#064E3B]'
-            }`}
+              }`}
           >
             <AlertTriangle className="w-5 h-5" />
           </div>
@@ -686,11 +681,10 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
                 setConfirmBusy(false);
               }
             }}
-            className={`px-4 py-2 rounded-xl text-white text-xs font-bold cursor-pointer disabled:opacity-60 ${
-              confirmAction.tone === 'rose'
+            className={`px-4 py-2 rounded-xl text-white text-xs font-bold cursor-pointer disabled:opacity-60 ${confirmAction.tone === 'rose'
                 ? 'bg-rose-600 hover:bg-rose-700'
                 : 'bg-[#064E3B] hover:bg-emerald-950'
-            }`}
+              }`}
           >
             {confirmBusy ? 'Memproses...' : confirmAction.confirmLabel}
           </button>
@@ -851,13 +845,12 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
                       </td>
                       <td className="py-2.5 px-3">
                         <span
-                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                            w.status === 'Disetujui'
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${w.status === 'Disetujui'
                               ? 'bg-emerald-100 text-emerald-800'
                               : w.status === 'Ditolak'
-                              ? 'bg-red-100 text-red-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
+                                ? 'bg-red-100 text-red-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
                         >
                           {w.status}
                         </span>
@@ -1101,13 +1094,12 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
                               e.target.value
                             )
                           }
-                          className={`px-2 py-1 rounded-full text-[11px] font-bold border cursor-pointer disabled:opacity-50 ${
-                            dep.status === 'Selesai' || dep.status === 'Terverifikasi'
+                          className={`px-2 py-1 rounded-full text-[11px] font-bold border cursor-pointer disabled:opacity-50 ${dep.status === 'Selesai' || dep.status === 'Terverifikasi'
                               ? 'bg-emerald-100 text-emerald-900 border-emerald-200'
                               : dep.status === 'Ditolak'
-                              ? 'bg-red-100 text-red-900 border-red-200'
-                              : 'bg-amber-100 text-amber-900 border-amber-200'
-                          }`}
+                                ? 'bg-red-100 text-red-900 border-red-200'
+                                : 'bg-amber-100 text-amber-900 border-amber-200'
+                            }`}
                         >
                           <option value="Tercatat">Tercatat</option>
                           <option value="Terverifikasi">Terverifikasi</option>

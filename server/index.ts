@@ -669,7 +669,7 @@ async function listNotificationsForUser(user: AuthUserPayload): Promise<DynamicN
     }
 
     const [depRows] = await pool.execute<RowDataPacket[]>(
-      `SELECT id, deposit_code, waste_category, weight_kg, deposit_date, status
+      `SELECT id, deposit_code, waste_category, weight_kg, deposit_date, status, rejection_reason
        FROM deposits
        WHERE user_id = ? OR (user_id IS NULL AND citizen_name = ?)
        ORDER BY id DESC
@@ -677,9 +677,13 @@ async function listNotificationsForUser(user: AuthUserPayload): Promise<DynamicN
       [user.id, user.name]
     );
     for (const d of depRows) {
+      const reasonSuffix =
+        d.status === 'Ditolak' && d.rejection_reason
+          ? ` Alasan: ${String(d.rejection_reason)}`
+          : '';
       items.push({
         id: `cit-dep-${d.id}-${d.status}`,
-        title: `Setoran ${d.deposit_code} (${d.waste_category}, ${d.weight_kg} kg) — ${d.status}.`,
+        title: `Setoran ${d.deposit_code} (${d.waste_category}, ${d.weight_kg} kg) — ${d.status}.${reasonSuffix}`,
         time: String(d.deposit_date),
         level: d.status === 'Ditolak' ? 'danger' : d.status === 'Tercatat' ? 'info' : 'success',
         targetMenu: 'public-deposit',

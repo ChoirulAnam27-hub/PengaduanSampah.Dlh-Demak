@@ -88,6 +88,23 @@ describe('SIMPAH Backend Zod Validation Schemas', () => {
       false
     );
     assert.equal(
+      depositSchema.safeParse({
+        facility_id: 2,
+        waste_category: 'Plastik',
+        weight_kg: 2.5,
+      }).success,
+      false
+    );
+    assert.equal(
+      depositSchema.safeParse({
+        facility_id: 2,
+        waste_category: 'Plastik',
+        weight_kg: 2.5,
+        proof_image: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      }).success,
+      true
+    );
+    assert.equal(
       wasteTypeSchema.safeParse({
         code: 'kertas baru!',
         name: 'Kertas',

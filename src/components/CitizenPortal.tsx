@@ -196,16 +196,45 @@ export const CitizenPortal: React.FC = () => {
       e.target.value = '';
       return;
     }
-    if (file.size > 1.5 * 1024 * 1024) {
-      showToast('Ukuran foto maksimal 1.5 MB.', 'error');
-      e.target.value = '';
-      return;
-    }
+
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setProofImage(reader.result);
-      }
+      if (typeof reader.result !== 'string') return;
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1280;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setProofImage(reader.result as string);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.78);
+        if (compressed.length > 2_400_000) {
+          showToast('Ukuran foto masih terlalu besar setelah kompresi. Gunakan foto lain.', 'error');
+          e.target.value = '';
+          return;
+        }
+        setProofImage(compressed);
+      };
+      img.onerror = () => {
+        showToast('Gagal membaca file gambar.', 'error');
+        e.target.value = '';
+      };
+      img.src = reader.result;
     };
     reader.readAsDataURL(file);
   };
