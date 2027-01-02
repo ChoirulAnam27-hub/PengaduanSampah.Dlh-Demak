@@ -137,13 +137,13 @@ interface SimpahContextValue {
   ) => Promise<{ ok: boolean; message?: string; error?: string }>;
   adminResetUserPassword: (
     userId: number,
-    newPassword: string
-  ) => Promise<{ ok: boolean; error?: string }>;
+    newPassword?: string
+  ) => Promise<{ ok: boolean; error?: string; temp_token?: string; expires_in_minutes?: number }>;
   resolvePasswordResetRequest: (
     id: number,
     status: 'Disetujui' | 'Ditolak',
     newPassword?: string
-  ) => Promise<{ ok: boolean; error?: string }>;
+  ) => Promise<{ ok: boolean; error?: string; temp_token?: string; expires_in_minutes?: number }>;
   toggleCitizenStatus: (userId: number, nextStatus: DriverStatus) => Promise<boolean>;
 }
 
@@ -488,6 +488,15 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (!res.ok) {
           return { ok: false, error: data.error || 'Gagal mengganti password.' };
         }
+        if (data.token) {
+          setToken(data.token);
+          localStorage.setItem('simpah_token', data.token);
+        }
+        if (data.user) {
+          setCurrentUser(data.user);
+        } else {
+          setCurrentUser((prev) => (prev ? { ...prev, must_change_password: false } : prev));
+        }
         showToast('Password akun berhasil diperbarui!');
         return { ok: true };
       } catch {
@@ -515,11 +524,11 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const adminResetUserPassword = useCallback(
-    async (userId: number, newPassword: string) => {
+    async (userId: number, newPassword?: string) => {
       try {
         const res = await authFetch(`/api/admin/users/${userId}/reset-password`, {
           method: 'POST',
-          body: JSON.stringify({ new_password: newPassword }),
+          body: JSON.stringify(newPassword ? { new_password: newPassword } : {}),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -531,8 +540,12 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           prev.map((r) => (r.user_id === userId && r.status === 'Menunggu' ? { ...r, status: 'Disetujui' } : r))
         );
         await syncLiveNotifications();
-        showToast('Password akun berhasil direset.');
-        return { ok: true };
+        showToast('Token sementara 6 digit berhasil dibuat.');
+        return {
+          ok: true,
+          temp_token: data.temp_token,
+          expires_in_minutes: data.expires_in_minutes,
+        };
       } catch {
         return { ok: false, error: 'Gagal menghubungi server.' };
       }
@@ -557,10 +570,14 @@ export const SimpahProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await syncLiveNotifications();
         showToast(
           status === 'Disetujui'
-            ? `Password ${data.user_name} berhasil diperbarui.`
+            ? `Token sementara untuk ${data.user_name} berhasil dibuat.`
             : `Permintaan reset password ${data.user_name} ditolak.`
         );
-        return { ok: true };
+        return {
+          ok: true,
+          temp_token: data.temp_token,
+          expires_in_minutes: data.expires_in_minutes,
+        };
       } catch {
         return { ok: false, error: 'Gagal menghubungi server.' };
       }

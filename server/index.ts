@@ -720,7 +720,7 @@ app.post(
 
     const { email, password } = parsed.data;
     const [rows] = await pool.execute<RowDataPacket[]>(
-      'SELECT id, name, email, password_hash, auth_provider, role, status, token_version, avatar FROM users WHERE email = ? LIMIT 1',
+      'SELECT id, name, email, password_hash, auth_provider, role, status, token_version, avatar, must_change_password, temp_token_expires_at FROM users WHERE email = ? LIMIT 1',
       [email]
     );
 
@@ -739,13 +739,27 @@ app.post(
       return;
     }
 
+    if (
+      Boolean(userRow.must_change_password) &&
+      userRow.temp_token_expires_at &&
+      new Date(userRow.temp_token_expires_at).getTime() < Date.now()
+    ) {
+      res.status(401).json({
+        error: 'Token sementara sudah kedaluwarsa (lebih dari 30 menit). Silakan minta reset password ulang ke Admin DLH.',
+      });
+      return;
+    }
+
     const valid = await bcrypt.compare(password, String(userRow.password_hash));
     if (!valid) {
       res.status(401).json({ error: 'Email atau password salah.' });
       return;
     }
 
-    const userPayload = await buildAuthPayload(userRow);
+    const userPayload = {
+      ...(await buildAuthPayload(userRow)),
+      must_change_password: Boolean(userRow.must_change_password),
+    };
     const token = signToken(userPayload);
     res.json({ token, user: userPayload });
   })
@@ -926,13 +940,22 @@ app.post(
     }
 
     const newHash = await bcrypt.hash(parsed.data.new_password, 10);
-    await pool.execute('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?', [
-      newHash,
-      req.user!.id,
-    ]);
+    await pool.execute(
+      'UPDATE users SET password_hash = ?, must_change_password = 0, temp_token_expires_at = NULL, token_version = token_version + 1 WHERE id = ?',
+      [newHash, req.user!.id]
+    );
+    const [updatedUserRows] = await pool.execute<RowDataPacket[]>(
+      'SELECT id, name, email, role, status, token_version, avatar, auth_provider FROM users WHERE id = ? LIMIT 1',
+      [req.user!.id]
+    );
+    const updatedPayload = {
+      ...(await buildAuthPayload(updatedUserRows[0])),
+      must_change_password: false,
+    };
+    const nextToken = signToken(updatedPayload);
     await logAudit(req.user, 'UBAH_PASSWORD', req.user!.email, 'Pengguna memperbarui password akun.');
     void broadcastSync(['audit_logs']);
-    res.json({ ok: true });
+    res.json({ ok: true, token: nextToken, user: updatedPayload });
   })
 );
 
@@ -1049,11 +1072,12 @@ app.post(
       return;
     }
 
-    const newHash = await bcrypt.hash(parsed.data.new_password, 10);
-    await pool.execute('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?', [
-      newHash,
-      id,
-    ]);
+    const tempToken = String(Math.floor(100000 + Math.random() * 900000));
+    const newHash = await bcrypt.hash(tempToken, 10);
+    await pool.execute(
+      'UPDATE users SET password_hash = ?, must_change_password = 1, temp_token_expires_at = DATE_ADD(NOW(), INTERVAL 30 MINUTE), token_version = token_version + 1 WHERE id = ?',
+      [newHash, id]
+    );
     await pool.execute(
       `UPDATE password_reset_requests
        SET status = 'Disetujui', resolved_at = CURRENT_TIMESTAMP
@@ -1065,11 +1089,11 @@ app.post(
       req.user,
       'RESET_PASSWORD_USER',
       String(target.email),
-      `Admin mereset password akun ${target.role} (${target.name}).`
+      `Admin menerbitkan token sementara (berlaku 30 menit) untuk akun ${target.role} (${target.name}).`
     );
 
     void broadcastSync(['password_reset_requests', 'notifications', 'audit_logs']);
-    res.json({ ok: true, user_id: id });
+    res.json({ ok: true, user_id: id, temp_token: tempToken, expires_in_minutes: 30 });
   })
 );
 
@@ -1105,11 +1129,8 @@ app.patch(
       return;
     }
 
+    let generatedTempToken: string | undefined;
     if (parsed.data.status === 'Disetujui') {
-      if (!parsed.data.new_password) {
-        res.status(400).json({ error: 'Password baru wajib diisi saat menyetujui reset password.' });
-        return;
-      }
       const [uRows] = await pool.execute<RowDataPacket[]>(
         'SELECT id, role, auth_provider FROM users WHERE id = ? LIMIT 1',
         [resetReq.user_id]
@@ -1127,11 +1148,12 @@ app.patch(
         return;
       }
 
-      const newHash = await bcrypt.hash(parsed.data.new_password, 10);
-      await pool.execute('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?', [
-        newHash,
-        resetReq.user_id,
-      ]);
+      generatedTempToken = String(Math.floor(100000 + Math.random() * 900000));
+      const newHash = await bcrypt.hash(generatedTempToken, 10);
+      await pool.execute(
+        'UPDATE users SET password_hash = ?, must_change_password = 1, temp_token_expires_at = DATE_ADD(NOW(), INTERVAL 30 MINUTE), token_version = token_version + 1 WHERE id = ?',
+        [newHash, resetReq.user_id]
+      );
     }
 
     await pool.execute(
@@ -1152,7 +1174,10 @@ app.patch(
     );
 
     void broadcastSync(['password_reset_requests', 'notifications', 'audit_logs']);
-    res.json(updatedRows[0]);
+    res.json({
+      ...updatedRows[0],
+      ...(generatedTempToken ? { temp_token: generatedTempToken, expires_in_minutes: 30 } : {}),
+    });
   })
 );
 

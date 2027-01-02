@@ -81,7 +81,7 @@ export const forgotPasswordSchema = z.object({
 });
 
 export const adminResetPasswordSchema = z.object({
-  new_password: z.string().min(6, 'Password baru minimal 6 karakter.').max(128),
+  new_password: z.string().min(6, 'Password baru minimal 6 karakter.').max(128).optional(),
 });
 
 export const resolveResetRequestSchema = z.object({

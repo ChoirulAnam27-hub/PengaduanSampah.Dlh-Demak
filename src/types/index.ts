@@ -21,6 +21,7 @@ export interface User {
   status?: DriverStatus;
   avatar: string;
   driver_id?: number | null;
+  must_change_password?: boolean;
 }
 
 export interface Driver {

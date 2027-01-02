@@ -27,15 +27,6 @@ type ConfirmActionState = {
   onConfirm: () => Promise<void>;
 };
 
-function generateTempPassword(): string {
-  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
-  let out = 'simpah-';
-  for (let i = 0; i < 6; i++) {
-    out += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return out;
-}
-
 export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdrawals' | 'resets' }> = ({
   initialTab = 'deposits',
 }) => {
@@ -158,16 +149,15 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
 
   const handleConfirmResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resetTarget || newPasswordInput.length < 6) return;
+    if (!resetTarget || newPasswordInput) return;
     setResettingPw(true);
     try {
       const res =
         resetTarget.mode === 'direct'
-          ? await adminResetUserPassword(resetTarget.id, newPasswordInput)
-          : await resolvePasswordResetRequest(resetTarget.id, 'Disetujui', newPasswordInput);
-      if (res.ok) {
-        setResetTarget(null);
-        setNewPasswordInput('');
+          ? await adminResetUserPassword(resetTarget.id)
+          : await resolvePasswordResetRequest(resetTarget.id, 'Disetujui');
+      if (res.ok && res.temp_token) {
+        setNewPasswordInput(res.temp_token);
         setCopiedPw(false);
       }
     } finally {
@@ -605,42 +595,44 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
                           <span>Reset Password</span>
                         </button>
                       )}
-                      <button
-                        type="button"
-                        disabled={processingKey === `user-${acc.id}`}
-                        onClick={() => {
-                          if (!isInactive) {
-                            setConfirmAction({
-                              title: `Nonaktifkan Akun ${acc.name}?`,
-                              description: `Warga dengan email ${acc.email} akan langsung keluar dari sesi aktif dan tidak dapat masuk hingga diaktifkan kembali.`,
-                              confirmLabel: 'Ya, Nonaktifkan',
-                              tone: 'rose',
-                              onConfirm: async () => {
-                                setProcessingKey(`user-${acc.id}`);
-                                try {
-                                  await toggleCitizenStatus(acc.id, 'NONAKTIF');
-                                } finally {
-                                  setProcessingKey(null);
-                                }
-                              },
-                            });
-                          } else {
-                            setProcessingKey(`user-${acc.id}`);
-                            void toggleCitizenStatus(acc.id, 'AKTIF').finally(() =>
-                              setProcessingKey(null)
-                            );
-                          }
-                        }}
-                        title={isInactive ? 'Aktifkan Akun Kembali' : 'Nonaktifkan Akun'}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
-                          isInactive
-                            ? 'bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] border-emerald-200'
-                            : 'bg-amber-50 hover:bg-amber-100 text-[#D97706] border-amber-200'
-                        }`}
-                      >
+                      {(isInactive || (acc.depositCount === 0 && acc.balance === 0)) && (
+                        <button
+                          type="button"
+                          disabled={processingKey === `user-${acc.id}`}
+                          onClick={() => {
+                            if (!isInactive) {
+                              setConfirmAction({
+                                title: `Nonaktifkan Akun ${acc.name}?`,
+                                description: `Warga dengan email ${acc.email} akan langsung keluar dari sesi aktif dan tidak dapat masuk hingga diaktifkan kembali.`,
+                                confirmLabel: 'Ya, Nonaktifkan',
+                                tone: 'rose',
+                                onConfirm: async () => {
+                                  setProcessingKey(`user-${acc.id}`);
+                                  try {
+                                    await toggleCitizenStatus(acc.id, 'NONAKTIF');
+                                  } finally {
+                                    setProcessingKey(null);
+                                  }
+                                },
+                              });
+                            } else {
+                              setProcessingKey(`user-${acc.id}`);
+                              void toggleCitizenStatus(acc.id, 'AKTIF').finally(() =>
+                                setProcessingKey(null)
+                              );
+                            }
+                          }}
+                          title={isInactive ? 'Aktifkan Akun Kembali' : 'Nonaktifkan Akun'}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
+                            isInactive
+                              ? 'bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] border-emerald-200'
+                              : 'bg-amber-50 hover:bg-amber-100 text-[#D97706] border-amber-200'
+                          }`}
+                        >
                         <Power className="w-3 h-3" />
                         <span>{isInactive ? 'Aktifkan' : 'Nonaktifkan'}</span>
                       </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -730,70 +722,76 @@ export const AdminCitizenDeposits: React.FC<{ initialTab?: 'deposits' | 'withdra
         </div>
 
         <form onSubmit={handleConfirmResetPassword} className="space-y-3 text-xs">
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="font-bold text-stone-700">
-                Password Baru (min 6 karakter)
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setNewPasswordInput(generateTempPassword());
-                  setCopiedPw(false);
-                }}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-[#D97706] border border-amber-200 text-[10px] font-bold cursor-pointer"
-              >
-                <Wand2 className="w-3 h-3" />
-                <span>Buat Acak</span>
-              </button>
-            </div>
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                autoFocus
-                required
-                minLength={6}
-                value={newPasswordInput}
-                onChange={(e) => {
-                  setNewPasswordInput(e.target.value);
-                  setCopiedPw(false);
-                }}
-                placeholder="Contoh: warga12345"
-                className="flex-1 bg-[#FAFAF9] border border-stone-200 rounded-xl p-2.5 font-mono font-semibold"
-              />
-              <button
-                type="button"
-                disabled={!newPasswordInput}
-                onClick={() => void handleCopyPassword()}
-                title="Salin Password"
-                aria-label="Salin password sementara"
-                className="px-3 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 text-stone-700 font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
-              >
-                {copiedPw ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                <span className="text-[11px]">{copiedPw ? 'Disalin' : 'Salin'}</span>
-              </button>
-            </div>
-            <p className="text-[11px] text-stone-500 mt-1.5">
-              Salin lalu kirimkan password sementara ini ke pengguna agar bisa login dan langsung menggantinya.
-            </p>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setResetTarget(null)}
-              className="px-4 py-2 rounded-xl border border-stone-200 font-bold text-stone-600 cursor-pointer"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={resettingPw}
-              className="px-4 py-2 rounded-xl bg-[#064E3B] hover:bg-emerald-950 text-white font-bold cursor-pointer disabled:opacity-60"
-            >
-              {resettingPw ? 'Menyimpan...' : 'Simpan Password Baru'}
-            </button>
-          </div>
+          {!newPasswordInput ? (
+            <>
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-amber-900 space-y-1">
+                <p className="font-bold">Generate Token Sementara (6 Digit)</p>
+                <p className="text-[11px] leading-relaxed">
+                  Sistem akan membuat kode token acak 6 digit yang berlaku selama <strong>30 menit</strong>.
+                  Warga dapat login dengan token tersebut dan wajib langsung membuat password baru secara mandiri.
+                </p>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setResetTarget(null)}
+                  className="px-4 py-2 rounded-xl border border-stone-200 font-bold text-stone-600 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={resettingPw}
+                  className="px-4 py-2 rounded-xl bg-[#064E3B] hover:bg-emerald-950 text-white font-bold cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span>{resettingPw ? 'Membuat Token...' : 'Generate Token 6 Digit'}</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">
+                  Token Sementara (Berlaku 30 Menit)
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    readOnly
+                    value={newPasswordInput}
+                    className="flex-1 bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 font-mono text-base tracking-widest font-extrabold text-[#064E3B] text-center"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyPassword()}
+                    title="Salin Token"
+                    aria-label="Salin token sementara"
+                    className="px-3 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 text-stone-700 font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedPw ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span className="text-[11px]">{copiedPw ? 'Disalin' : 'Salin'}</span>
+                  </button>
+                </div>
+                <p className="text-[11px] text-stone-500 mt-1.5">
+                  Kirimkan token 6 digit ini ke warga. Setelah login, sistem akan mewajibkan warga membuat password baru sendiri.
+                </p>
+              </div>
+              <div className="flex justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetTarget(null);
+                    setNewPasswordInput('');
+                    setCopiedPw(false);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#064E3B] hover:bg-emerald-950 text-white font-bold cursor-pointer"
+                >
+                  Selesai
+                </button>
+              </div>
+            </>
+          )}
         </form>
       </div>
     </div>

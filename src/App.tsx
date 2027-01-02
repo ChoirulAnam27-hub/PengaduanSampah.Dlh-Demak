@@ -615,9 +615,11 @@ const SimpahShell: React.FC = () => {
       </div>
 
       {/* MODAL GANTI PASSWORD */}
-      {showPasswordModal && currentRole !== 'ADMIN' && (
+      {(showPasswordModal || currentUser?.must_change_password) && currentRole !== 'ADMIN' && (
         <div
-          onClick={() => setShowPasswordModal(false)}
+          onClick={() => {
+            if (!currentUser?.must_change_password) setShowPasswordModal(false);
+          }}
           className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-[1050] flex items-center justify-center p-4"
         >
           <div
@@ -626,18 +628,27 @@ const SimpahShell: React.FC = () => {
           >
             <div className="flex items-center justify-between border-b border-stone-100 pb-3">
               <div>
-                <h3 className="text-base font-extrabold text-[#1E293B]">Ganti Password Akun</h3>
+                <h3 className="text-base font-extrabold text-[#1E293B]">
+                  {currentUser?.must_change_password ? 'Wajib Buat Password Baru' : 'Ganti Password Akun'}
+                </h3>
                 <p className="text-[11px] text-stone-500">{currentUser?.email}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowPasswordModal(false)}
-                aria-label="Tutup modal ganti password"
-                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              {!currentUser?.must_change_password && (
+                <button
+                  type="button"
+                  onClick={() => setShowPasswordModal(false)}
+                  aria-label="Tutup modal ganti password"
+                  className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              )}
             </div>
+            {currentUser?.must_change_password && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl p-3">
+                Anda masuk menggunakan token sementara. Masukkan token sementara pada kolom password saat ini, lalu buat password baru Anda sendiri.
+              </div>
+            )}
 
             {pwError && (
               <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-semibold">

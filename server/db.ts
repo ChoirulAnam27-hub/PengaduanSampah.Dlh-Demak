@@ -231,6 +231,8 @@ export async function initDatabase(): Promise<Pool> {
   await ensureColumnExists('users', 'auth_provider', "ENUM('LOCAL', 'GOOGLE') NOT NULL DEFAULT 'LOCAL'");
   await ensureColumnExists('users', 'status', "ENUM('AKTIF', 'NONAKTIF') NOT NULL DEFAULT 'AKTIF'");
   await ensureColumnExists('users', 'token_version', 'INT NOT NULL DEFAULT 1');
+  await ensureColumnExists('users', 'must_change_password', 'TINYINT(1) NOT NULL DEFAULT 0');
+  await ensureColumnExists('users', 'temp_token_expires_at', 'DATETIME NULL');
   await ensureColumnExists('drivers', 'user_id', 'INT NULL');
   await ensureColumnExists('deposits', 'user_id', 'INT NULL');
   await ensureColumnExists('deposits', 'waste_type_id', 'INT NULL');
